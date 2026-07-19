@@ -1,68 +1,120 @@
 # UnityAutoTranslator — Agent Instructions
 
 ## Purpose
-A Unity game Japanese→Traditional Chinese AI translation toolkit. Supports **IL2CPP** (BepInEx 6) and **Mono** (BepInEx 5) Unity games. Provides a GUI (drag-and-drop) and CLI to install the BepInEx mod framework + XUnity Auto Translator into Unity games, then routes in-game text through a local proxy to the DeepSeek AI API for translation.
+
+A multi-engine game Japanese→Traditional Chinese AI translation toolkit. Supports:
+- **Unity IL2CPP** (BepInEx 6)
+- **Unity Mono** x86/x64 (BepInEx 5)
+- **NW.js / RPG Maker MV/MZ** (JS hook injection)
+
+Provides a GUI (drag-and-drop) and CLI to install translation frameworks, then routes in-game text through a local proxy to the DeepSeek AI API.
 
 ## Architecture
 
 ```
-Game (IL2CPP/Mono) → XUnity Auto Translator → local proxy :18888 → DeepSeek API
-                       (BepInEx plugin)          (translate_server.py)   (deepseek-chat)
+Game → XUnity Auto Translator / JS Hook → local proxy :18888 → DeepSeek API
+         (BepInEx plugin / nwjs_hook.js)   (translate_server.py)
 ```
 
-- **`client.pyw`** — GUI client (tkinter, drag-and-drop). Installs frameworks, manages games, launches proxy + game.
-- **`translate_server.py`** — HTTP proxy (`http://127.0.0.1:18888/translate`). Converts XUAT GET requests into DeepSeek Chat Completions API calls.
-- **`install.py`** — CLI installer. Same logic as the GUI but headless.
-- **`games.json`** — Registry of installed games (`{gameDir: {name, exe, dir, il2cpp, mono, x64}}`).
-- **`settings.json`** — User settings (api_key, model, api_url, proxy_port). Created on first GUI save.
-- **`BepInEx-IL2CPP.zip`** / **`XUAT-IL2CPP.zip`** — Framework archives for IL2CPP games (BepInEx 6 + .NET runtime).
-- **`BepInEx-Mono.zip`** / **`XUAT-Mono.zip`** — Framework archives for Mono games (BepInEx 5, no runtime needed). Auto-downloaded from GitHub on first Mono install if missing.
-- **`启动客户端.bat`** — Launches `client.pyw` with `pythonw` (no console window).
+### Key Files
 
-## Architecture Detection
+| File | Role |
+|------|------|
+| `client.pyw` | GUI (tkinter + tkinterdnd2). Drag-drop install, game list, translation log display. |
+| `install.py` | CLI installer for all game types. |
+| `translate_server.py` | HTTP proxy on `:18888`. Batch translate mode, kana pre-filter, `/recent` endpoint. |
+| `nwjs_hook.js` | Injected into NW.js games. Hooks `Bitmap.drawText/measureTextWidth`, sends to proxy. |
+| `nw.exe` | Generic NW.js launcher (v0.72.0, for bypassing MTool-patched Game.exe). |
+| `games.json` | `{gameDir: {name, exe, dir, il2cpp, mono, x64, engine, launcher}}` |
+| `settings.json` | User settings (api_key, model, proxy_port). GUI saves. |
+| `BepInEx-*-*.zip` | Framework archives (IL2CPP, Mono x86, Mono x64). |
+| `XUAT-*.zip` | XUnity Auto Translator plugins (IL2CPP, Mono). |
 
-| Feature | IL2CPP | Mono |
-|---------|--------|------|
-| Key indicator | `_Data/il2cpp_data/` | `_Data/Managed/` |
-| BepInEx version | 6 (with dotnet runtime) | 5 (uses game's Mono runtime) |
-| Zip files | `BepInEx-IL2CPP.zip` + `XUAT-IL2CPP.zip` | `BepInEx-Mono.zip` + `XUAT-Mono.zip` |
-| BepInEx.cfg | Has `[Il2Cpp]` section | No `[Il2Cpp]` section |
-| Plugin entry | `*-BepInEx-IL2CPP.dll` | `*-BepInEx.dll` (or `*-BepInEx-Mono.dll`) |
+## Game Detection Flow
 
-Detection logic in `get_game_info()`: checks `_Data/il2cpp_data/` for IL2CPP, `_Data/Managed/` (without il2cpp_data) for Mono. Also detects x64 via `UnityCrashHandler64.exe`.
+```
+drag .exe → is_nwjs_game() → has_mtool() / is_encrypted?
+          → is_unity_game() → get_game_info() → IL2CPP / Mono / x64?
+```
+
+### NW.js Detection
+- `nw.dll` or `nw_elf.dll` + `package.json` + `www/` directory
+
+### Encryption Detection (RPG Maker)
+- Has `.rpgmvo`/`.rpgmvm` files AND `www/data/` missing → encrypted → **must use MTool**
+- Plain NW.js → install `nwjs_hook.js` + generate `index.html`
+
+### Architecture Detection (Unity)
+- `_Data/il2cpp_data/` → IL2CPP (BepInEx 6)
+- `_Data/Managed/` without il2cpp_data → Mono (BepInEx 5)
+- `UnityCrashHandler64.exe` → x64
+
+## Translation Proxy (`translate_server.py`)
+
+### Batch Mode (default)
+Gathers texts arriving within 300ms into one API call (max 20 items).
+- Single items skip batch format, use direct prompt
+- Failed items fall back to single translation
+- Parse numbered responses with regex: `N. translation`
+
+### Kana Pre-filter
+Text without hiragana/katakana (pure kanji/hanzi) → returned as-is, zero API cost.
+
+### Endpoints
+| Path | Description |
+|------|-------------|
+| `/translate?from=ja&to=zh-TW&text=...` | Translate text |
+| `/health` | Health check (200) |
+| `/recent?since=N` | Recent translations JSON (for GUI display) |
+
+## Installation Logic
+
+### Unity IL2CPP
+1. Extract `BepInEx-IL2CPP.zip` (includes dotnet runtime + winhttp.dll)
+2. Extract `XUAT-IL2CPP.zip`
+3. Write `BepInEx.cfg` (with `[Il2Cpp] HarmonySupport=true`)
+4. Write `AutoTranslatorConfig.ini` (`InitializeHarmonyDetourBridge=True`)
+
+### Unity Mono (x86/x64)
+1. Download matching BepInEx 5 zip if missing
+2. Auto-clean ReiPatcher residue:
+   - Rename `ReiPatcher/` → `.bak/`, `AutoTranslator/` → `.bak/`
+   - Remove injected DLLs from `Managed/` → `.dll.bak`
+   - Restore original `UnityEngine.CoreModule.dll` from backup
+3. Extract BepInEx 5 + XUAT Mono
+4. Write config (no `[Il2Cpp]` section)
+
+### NW.js
+1. Copy `nwjs_hook.js` → `www/`
+2. Copy matching `nw.exe` as `启动翻译.exe` (from another installed game or bundled)
+3. If `www/index.html` exists → inject `<script src="nwjs_hook.js"></script>` before `</head>`
+4. If not → generate standard RPG Maker index.html (scripts in `<body>`)
+5. Update `package.json` with `node-remote` + `chromium-args`
+
+### MTool Detection
+- Has `与工具一同启动.bat` or `winmm.dll` or `MTool_Game.exe`
+- If encrypted → force MTool launch, no choice
+- If not encrypted → offer 3-way choice (remove / keep / cancel)
 
 ## Key Constraints / Gotchas
 
-- **Mono zips are auto-downloaded** on first use from GitHub (with `ghproxy.net` mirror fallback for China). URLs are hardcoded in source.
-- **Default proxy port: 18888.** XUAT config hardcodes `http://127.0.0.1:18888/translate`. Changing the port requires regenerating `AutoTranslatorConfig.ini`.
-- **API key is hardcoded** in `install.py` (line 24), `client.pyw` (`DEFAULT_SETTINGS`), and `translate_server.py` (line 19) as fallback. GUI settings dialog can override.
-- **Translation direction:** Japanese → Traditional Chinese (zh-TW). The system prompt in `translate_server.py` enforces Traditional Chinese output.
-- **XUAT hotkey:** `ALT+T` toggles original/translated text in-game.
-- **Windows only.** Uses `taskkill`, `netstat`, batch scripts, `pythonw`.
-- **ReiPatcher conflict detection:** For Mono games, if `ReiPatcher/` or `AutoTranslator/` folders exist in the game directory, a warning is shown (BepInEx may conflict with existing ReiPatcher setups).
+- **Default proxy port: 18888.** Hardcoded in XUAT config and NW.js hook.
+- **API key hardcoded** in 3 places. GUI settings dialog overrides.
+- **Translation direction:** ja → zh-TW (Traditional Chinese).
+- **Windows only.** Uses `taskkill`, `netstat`, `pythonw`, batch scripts.
+- **NW.js exe version matching:** `nw.exe` and `nw.dll` must match. Tool copies from compatible installed game or uses bundled v0.72.0.
+- **Batch mode timer:** 300ms hold per batch. Single items skip batching for immediate response.
+- **XUAT hotkey:** `ALT+T` toggles original/translated in-game.
+- **ReiPatcher conflict:** Auto-cleaned during Mono install. `CoreModule.dll` restored from timestamped backup.
+- **Generated index.html:** Must have scripts in `<body>` (not `<head>`) for RPG Maker compatibility.
+- **Encrypted RPG Maker:** Cannot replace MTool. Detected by `.rpgmvo` files + missing `www/data/`.
 
 ## Dependencies
 
-- Python 3.x with `tkinter` (bundled) and `tkinterdnd2` (`pip install tkinterdnd2`) for the GUI.
-- `translate_server.py` uses only stdlib (`http.server`, `urllib`).
-
-## How Installation Works
-
-### IL2CPP
-1. Extract `BepInEx-IL2CPP.zip` → game root (includes `dotnet/` runtime + `winhttp.dll`).
-2. Extract `XUAT-IL2CPP.zip` → game root (plugins land in `BepInEx/plugins/`).
-3. Write `BepInEx/config/BepInEx.cfg` (with `[Il2Cpp] HarmonySupport=true`).
-4. Write `BepInEx/config/AutoTranslatorConfig.ini` (XUAT → local proxy).
-
-### Mono
-1. Ensure `BepInEx-Mono.zip` and `XUAT-Mono.zip` exist (auto-download if missing).
-2. Extract `BepInEx-Mono.zip` → game root (BepInEx 5 core + `winhttp.dll`).
-3. Extract `XUAT-Mono.zip` → game root (plugins in `BepInEx/plugins/`).
-4. Write `BepInEx/config/BepInEx.cfg` (without `[Il2Cpp]` section).
-5. Write `BepInEx/config/AutoTranslatorConfig.ini` (same as IL2CPP).
-
-Removing a game from the GUI only removes the JSON record — it does NOT delete files from the game directory.
+- Python 3.x + `tkinterdnd2` (`pip install tkinterdnd2`) for GUI.
+- `translate_server.py`: stdlib only.
+- `nwjs_hook.js`: vanilla JS, no dependencies.
 
 ## No Build System
 
-This is a pure Python script project. No compilation, no tests, no linting configured. To verify changes, run `python client.pyw` or `python translate_server.py --port 18888`.
+Pure Python scripts. Verify with `python client.pyw` or `python install.py <game_dir>`.
