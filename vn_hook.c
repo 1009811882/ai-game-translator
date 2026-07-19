@@ -4,20 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
-
-static FILE* g_log = NULL;
-static void dlog(const char* fmt, ...) {
-    if (!g_log) { g_log = fopen("C:\vn_hook.log", "a"); if (!g_log) return; }
-    va_list ap; va_start(ap, fmt);
-    vfprintf(g_log, fmt, ap); va_end(ap);
-    fflush(g_log);
-}
 
 typedef BOOL (WINAPI *TW_t)(HDC,int,int,LPCWSTR,int);
 typedef BOOL (WINAPI *ETW_t)(HDC,int,int,UINT,const RECT*,LPCWSTR,UINT,const INT*);
+typedef int (WINAPI *DTW_t)(HDC,LPCWSTR,int,LPRECT,UINT);
 static TW_t Real_TW = NULL;
 static ETW_t Real_ETW = NULL;
+static DTW_t Real_DTW = NULL;
 
 #define MAX_CACHE 2048
 typedef struct { WCHAR *orig; WCHAR *trans; } CE;
@@ -44,8 +37,7 @@ static WCHAR* do_trans(const WCHAR* text) {
     }
     LeaveCriticalSection(&g_cs);
 
-    WCHAR url[8192], enc[4096];
-    int el = 0;
+    WCHAR url[8192], enc[4096]; int el = 0;
     for (int i = 0; i < tl && el < 4000; i++) {
         WCHAR c = text[i];
         if ((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=L'0'&&c<=L'9')||c==L'-'||c==L'_'||c==L'.'||c==L'~') enc[el++]=c;
@@ -65,8 +57,7 @@ static WCHAR* do_trans(const WCHAR* text) {
     if(!WinHttpSendRequest(hr,NULL,0,NULL,0,0,0)||!WinHttpReceiveResponse(hr,NULL)){
         WinHttpCloseHandle(hr);WinHttpCloseHandle(hc);WinHttpCloseHandle(hs);return NULL;
     }
-    static WCHAR resp[4096];
-    DWORD tot=0,n=0;
+    static WCHAR resp[4096]; DWORD tot=0,n=0;
     while(WinHttpReadData(hr,resp+tot,sizeof(resp)-tot-2,&n)&&n>0) tot+=n;
     resp[tot]=0;
     WinHttpCloseHandle(hr);WinHttpCloseHandle(hc);WinHttpCloseHandle(hs);
@@ -82,18 +73,24 @@ static WCHAR* do_trans(const WCHAR* text) {
     return resp;
 }
 
+int WINAPI Hook_DTW(HDC hdc, LPCWSTR text, int count, LPRECT rect, UINT flags){
+    if(text&&*text&&(count<0||count>1)){
+        WCHAR* tr=do_trans(text);
+        if(tr){text=tr;count=(int)wcslen(tr);}
+    }
+    return Real_DTW(hdc,text,count,rect,flags);
+}
+
 BOOL WINAPI Hook_TW(HDC hdc,int x,int y,LPCWSTR text,int count){
-    if(text&&*text){dlog("[TW] %ls
-",text);WCHAR* tr=do_trans(text);if(tr)text=tr;}
+    if(text&&*text){WCHAR* tr=do_trans(text);if(tr)text=tr;}
     return Real_TW(hdc,x,y,text,count);
 }
 BOOL WINAPI Hook_ETW(HDC hdc,int x,int y,UINT opts,const RECT* r,LPCWSTR text,UINT count,const INT* dx){
-    if(text&&*text){dlog("[ETW] %ls
-",text);WCHAR* tr=do_trans(text);if(tr)text=tr;}
+    if(text&&*text){WCHAR* tr=do_trans(text);if(tr)text=tr;}
     return Real_ETW(hdc,x,y,opts,r,text,count,dx);
 }
 
-static UINT64 g_t1=0,g_t2=0; static BYTE g_o1[14]={0},g_o2[14]={0};
+static UINT64 g_t1=0,g_t2=0,g_t3=0; static BYTE g_o1[14]={0},g_o2[14]={0},g_o3[14]={0};
 static BOOL do_hook(void* tgt,void* hk,UINT64* tr,BYTE* orig){
     DWORD old;
     if(!VirtualProtect(tgt,14,PAGE_EXECUTE_READWRITE,&old)) return 0;
@@ -107,32 +104,19 @@ static BOOL do_hook(void* tgt,void* hk,UINT64* tr,BYTE* orig){
 }
 
 static void install_hooks(void){
-    dlog("[hook] start
-");
     HMODULE h=GetModuleHandleW(L"gdi32.dll");
-    if(!h){dlog("[hook] no gdi32
-");return;}
-    dlog("[hook] gdi32=%p
-",(void*)h);
+    if(!h) return;
     void* p1=(void*)GetProcAddress(h,"TextOutW");
     void* p2=(void*)GetProcAddress(h,"ExtTextOutW");
-    dlog("[hook] TW=%p ETW=%p
-",p1,p2);
-    if(p1&&do_hook(p1,Hook_TW,&g_t1,g_o1)){Real_TW=(TW_t)g_t1;dlog("[hook] TW ok
-");}
-    else dlog("[hook] TW fail
-");
-    if(p2&&do_hook(p2,Hook_ETW,&g_t2,g_o2)){Real_ETW=(ETW_t)g_t2;dlog("[hook] ETW ok
-");}
-    else dlog("[hook] ETW fail
-");
+    void* p3=(void*)GetProcAddress(h,"DrawTextW");
+    if(p1&&do_hook(p1,Hook_TW,&g_t1,g_o1)) Real_TW=(TW_t)g_t1;
+    if(p2&&do_hook(p2,Hook_ETW,&g_t2,g_o2)) Real_ETW=(ETW_t)g_t2;
+    if(p3&&do_hook(p3,Hook_DTW,&g_t3,g_o3)) Real_DTW=(DTW_t)g_t3;
 }
 
 BOOL WINAPI DllMain(HINSTANCE h,DWORD r,LPVOID v){
     if(r==DLL_PROCESS_ATTACH){
         if(InterlockedCompareExchange(&g_init,1,0)==0){
-            dlog("[dll] loaded
-");
             InitializeCriticalSection(&g_cs);
             DisableThreadLibraryCalls(h);
             install_hooks();
