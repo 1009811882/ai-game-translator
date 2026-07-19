@@ -1356,40 +1356,25 @@ class GameTranslatorApp:
         else:
             self.trans_placeholder.config(text="已清空，等待新的翻译...")
     
-    def _get_clipboard_text(self):
-        """用 Windows API 读剪贴板 Unicode 文本"""
-        import ctypes
-        try:
-            ctypes.windll.user32.OpenClipboard(0)
-            if ctypes.windll.user32.IsClipboardFormatAvailable(13):
-                h = ctypes.windll.user32.GetClipboardData(13)
-                if h:
-                    p = ctypes.windll.kernel32.GlobalLock(h)
-                    if p:
-                        text = ctypes.c_wchar_p(p).value
-                        ctypes.windll.kernel32.GlobalUnlock(h)
-                        ctypes.windll.user32.CloseClipboard()
-                        return text
-            ctypes.windll.user32.CloseClipboard()
-        except Exception:
-            pass
-        return None
-
     def poll_clipboard(self):
-        """监听剪贴板"""
+        """监听剪贴板：配合 Textractor 等外部文字钩子工具"""
         if not getattr(self, '_clipboard_running', True):
             return
         try:
-            text = self._get_clipboard_text()
+            text = self.root.clipboard_get()
             if text and len(text) > 1 and text != getattr(self, '_clipboard_last', ''):
                 self._clipboard_last = text
-                if any('぀' <= c <= 'ヿ' for c in text):
+                # 检查是否含日文假名
+                if any('\u3040' <= c <= '\u30ff' for c in text):
+                    # 发送到代理翻译
                     port = SETTINGS.get("proxy_port", 18888)
                     url = f"http://127.0.0.1:{port}/translate?from=ja&to=zh-TW&text="
+                    import urllib.request
                     try:
                         req = urllib.request.Request(url + urllib.parse.quote(text, safe=''))
                         with urllib.request.urlopen(req, timeout=5) as resp:
                             translated = resp.read().decode('utf-8')
+                        # 显示到翻译面板
                         item = {"time": time.strftime("%H:%M:%S"), "from": "ja",
                                 "to": "zh-TW", "original": text, "translated": translated}
                         self._add_trans_item(item)
@@ -1399,6 +1384,8 @@ class GameTranslatorApp:
         except Exception:
             pass
         self.root.after(500, self.poll_clipboard)
+    
+
     def _ensure_overlay(self):
         if hasattr(self, "_overlay") and self._overlay.winfo_exists():
             return
