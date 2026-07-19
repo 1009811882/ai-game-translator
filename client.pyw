@@ -1089,28 +1089,17 @@ class GameTranslatorApp:
         info = self.games.get(game_dir, {})
         exe = info.get('exe', '')
         
-        # VN 游戏：注入 DLL + 自动启动 Textractor
+        # VN 游戏：注入 DLL + 自动打开 Textractor GUI
         if info.get('engine') == 'vn':
             self.log(f"🚀 启动游戏 + Textractor: {info['name']}")
             dll = str(Path(game_dir) / "version.dll")
             injector = str(TOOLKIT_DIR / "injector.py")
-            # 1. 启动游戏并注入 DLL
-            import subprocess as sp
-            sp.Popen([sys.executable, injector, exe, dll], cwd=str(game_dir),
-                    creationflags=sp.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
-            # 2. 等游戏启动后附加 Textractor
-            textractor_cli = str(TOOLKIT_DIR / "Textractor/Textractor/x64/TextractorCLI.exe")
-            if Path(textractor_cli).exists():
-                # 延迟附加（等游戏窗口出现）
-                def attach_textractor():
-                    time.sleep(3)
-                    try:
-                        sp.Popen([textractor_cli, "attach", "-P" + exe],
-                                creationflags=sp.CREATE_NO_WINDOW)
-                        self.log("📋 Textractor 已附加，文字自动翻译中")
-                    except Exception:
-                        pass
-                threading.Thread(target=attach_textractor, daemon=True).start()
+            subprocess.Popen([sys.executable, injector, exe, dll], cwd=str(game_dir))
+            # 自动打开 Textractor GUI
+            textractor_exe = str(TOOLKIT_DIR / "Textractor/Textractor/x64/Textractor.exe")
+            if Path(textractor_exe).exists():
+                subprocess.Popen([textractor_exe])
+                self.log("📋 Textractor 已启动，请在窗口中 Attach 游戏进程")
             self.update_proxy_status()
             return
         
