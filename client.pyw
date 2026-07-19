@@ -1427,6 +1427,7 @@ class GameTranslatorApp:
     def run(self):
         self._clipboard_last = ""
         self._clipboard_running = True
+        self._ensure_overlay()  # 启动时直接显示浮窗
         self.poll_clipboard()
         self.root.mainloop()
 
