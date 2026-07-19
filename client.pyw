@@ -1,0 +1,618 @@
+"""
+Unity IL2CPP 游戏日→中翻译客户端
+=================================
+拖拽游戏.exe → 自动安装翻译框架 → 一键启动游戏
+
+需要: pip install tkinterdnd2
+"""
+
+import os
+import sys
+import json
+import struct
+import zipfile
+import shutil
+import urllib.request
+import subprocess
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk, messagebox, scrolledtext
+from pathlib import Path
+from tkinterdnd2 import TkinterDnD, DND_FILES
+
+# ===== 配置 =====
+TOOLKIT_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
+GAMES_JSON = TOOLKIT_DIR / "games.json"
+SETTINGS_JSON = TOOLKIT_DIR / "settings.json"
+BEPINEX_ZIP = TOOLKIT_DIR / "BepInEx-IL2CPP.zip"
+XUAT_ZIP = TOOLKIT_DIR / "XUAT-IL2CPP.zip"
+PROXY_SCRIPT = TOOLKIT_DIR / "translate_server.py"
+
+# 默认设置
+DEFAULT_SETTINGS = {
+    "api_key": "YOUR_DEEPSEEK_API_KEY",
+    "model": "deepseek-chat",
+    "api_url": "https://api.deepseek.com/v1/chat/completions",
+    "proxy_port": 18888
+}
+
+def load_settings():
+    if SETTINGS_JSON.exists():
+        with open(SETTINGS_JSON, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    return DEFAULT_SETTINGS.copy()
+
+def save_settings(s):
+    with open(SETTINGS_JSON, 'w', encoding='utf-8') as f:
+        json.dump(s, f, ensure_ascii=False, indent=2)
+
+SETTINGS = load_settings()
+
+# ===== 颜色主题 =====
+BG_DARK = "#1a1a2e"
+BG_CARD = "#16213e"
+BG_INPUT = "#0f3460"
+ACCENT = "#e94560"
+ACCENT2 = "#533483"
+TEXT_PRIMARY = "#eee"
+TEXT_SECONDARY = "#a0a0b0"
+GREEN = "#00c853"
+YELLOW = "#ffd600"
+RED = "#ff1744"
+
+FONT_TITLE = ("Microsoft YaHei UI", 16, "bold")
+FONT_NORMAL = ("Microsoft YaHei UI", 11)
+FONT_SMALL = ("Microsoft YaHei UI", 9)
+FONT_BIG = ("Microsoft YaHei UI", 24, "bold")
+FONT_MONO = ("Consolas", 10)
+
+# ===== 工具函数 =====
+
+def load_games():
+    if GAMES_JSON.exists():
+        with open(GAMES_JSON, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    return {}
+
+def save_games(games):
+    with open(GAMES_JSON, 'w', encoding='utf-8') as f:
+        json.dump(games, f, ensure_ascii=False, indent=2)
+
+def is_unity_game(exe_path):
+    exe_path = Path(exe_path)
+    data_dir = exe_path.parent / (exe_path.stem + "_Data")
+    if not data_dir.exists():
+        return False
+    # Check for Unity signatures
+    boot_config = data_dir / "boot.config"
+    global_meta = data_dir / "il2cpp_data" / "Metadata" / "global-metadata.dat"
+    return boot_config.exists() or global_meta.exists()
+
+def get_game_info(exe_path):
+    exe_path = Path(exe_path)
+    data_dir = exe_path.parent / (exe_path.stem + "_Data")
+    is_il2cpp = (data_dir / "il2cpp_data").exists()
+    
+    # Read app.info for game name
+    app_info = data_dir / "app.info"
+    game_name = exe_path.stem
+    if app_info.exists():
+        lines = app_info.read_text(encoding='utf-8').strip().split('\n')
+        if len(lines) >= 2:
+            game_name = lines[1].strip() or game_name
+    
+    return {
+        "name": game_name,
+        "exe": str(exe_path),
+        "dir": str(exe_path.parent),
+        "il2cpp": is_il2cpp
+    }
+
+def check_proxy_running():
+    port = SETTINGS.get("proxy_port", 18888)
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/health")
+        urllib.request.urlopen(req, timeout=2)
+        return True
+    except:
+        return False
+
+def start_proxy():
+    if check_proxy_running():
+        return True
+    port = SETTINGS.get("proxy_port", 18888)
+    subprocess.Popen(
+        ["python", str(PROXY_SCRIPT), "--port", str(port),
+         "--model", SETTINGS.get("model", "deepseek-chat"),
+         "--key", SETTINGS.get("api_key", ""),
+         "--url", SETTINGS.get("api_url", "https://api.deepseek.com/v1/chat/completions")],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        cwd=str(TOOLKIT_DIR)
+    )
+    for _ in range(10):
+        time.sleep(0.5)
+        if check_proxy_running():
+            return True
+    return False
+
+def install_framework(game_dir):
+    """安装 BepInEx + XUAT 到游戏目录"""
+    game_dir = Path(game_dir)
+    
+    # Extract BepInEx
+    with zipfile.ZipFile(BEPINEX_ZIP, 'r') as zf:
+        zf.extractall(str(game_dir))
+    
+    # Extract XUAT
+    with zipfile.ZipFile(XUAT_ZIP, 'r') as zf:
+        zf.extractall(str(game_dir))
+    
+    # Create config
+    config_dir = game_dir / "BepInEx" / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    
+    # BepInEx.cfg
+    bepin_cfg = """[Logging]
+LogLevels = Fatal, Error, Warning, Message, Info
+WriteToDisk = true
+UnityLogListening = false
+
+[Preloader]
+DumpAssemblies = false
+
+[Il2Cpp]
+HarmonySupport = true
+"""
+    (config_dir / "BepInEx.cfg").write_text(bepin_cfg, encoding='utf-8')
+    
+    # AutoTranslatorConfig.ini
+    xuat_cfg = f"""﻿[General]
+Language=zh-TW
+FromLanguage=ja
+ToLanguage=zh-TW
+MaxCharactersPerTranslation=2000
+IgnoreTextStartingWith=\\u180e;
+Enable=true
+EnableTranslationCache=true
+EnablePrintTranslatedTextToConsole=false
+
+[Files]
+Directory=BepInEx\\Translation\\Text
+OutputFile=BepInEx\\Translation\\{{lang}}\\_AutoGeneratedTranslations.txt
+InputFile=BepInEx\\Translation\\{{lang}}\\_ManualTranslations.txt
+
+[TextFrameworks]
+EnableTextMeshPro=true
+EnableUGUI=true
+EnableNGUI=false
+EnableTextMesh=false
+
+[Behaviour]
+OnUntranslated=Original
+MaxConcurrentTranslations=5
+MaxQueuedTranslations=50
+MinTranslationDelay=0.5
+EnableUIResizing=True
+EnableBatching=True
+UseStaticTranslations=True
+HandleRichText=True
+EnableSilentMode=True
+
+[Service]
+Endpoint=CustomTranslate
+
+[Custom]
+Url=http://127.0.0.1:{SETTINGS.get("proxy_port", 18888)}/translate
+
+[Http]
+UserAgent=Mozilla/5.0
+DisableCertificateValidation=True
+
+[Debug]
+EnableLogging=false
+"""
+    (config_dir / "AutoTranslatorConfig.ini").write_text(xuat_cfg, encoding='utf-8')
+
+
+# ===== GUI =====
+
+class GameTranslatorApp:
+    def __init__(self):
+        self.root = TkinterDnD.Tk()
+        self.root.title("Unity 游戏日→中翻译工具")
+        self.root.geometry("800x580")
+        self.root.configure(bg=BG_DARK)
+        self.root.resizable(False, False)
+        
+        # Drop target
+        self.root.drop_target_register(DND_FILES)
+        self.root.dnd_bind('<<Drop>>', self.on_drop)
+        
+        self.games = load_games()
+        self.proxy_status = False
+        
+        self.build_ui()
+        self.update_proxy_status()
+    
+    def build_ui(self):
+        # Top bar
+        top = tk.Frame(self.root, bg=BG_CARD, height=50)
+        top.pack(fill=tk.X)
+        top.pack_propagate(False)
+        
+        tk.Label(top, text="🎮 Unity 游戏日→中翻译工具",
+                font=FONT_TITLE, bg=BG_CARD, fg=TEXT_PRIMARY).pack(side=tk.LEFT, padx=20, pady=10)
+        
+        # Proxy indicator
+        self.proxy_frame = tk.Frame(top, bg=BG_CARD)
+        self.proxy_frame.pack(side=tk.RIGHT, padx=20)
+        
+        self.proxy_dot = tk.Label(self.proxy_frame, text="●", font=("", 14),
+                                   bg=BG_CARD, fg=RED)
+        self.proxy_dot.pack(side=tk.LEFT)
+        
+        self.proxy_label = tk.Label(self.proxy_frame, text="代理: 检查中...",
+                                     font=FONT_SMALL, bg=BG_CARD, fg=TEXT_SECONDARY)
+        self.proxy_label.pack(side=tk.LEFT, padx=(5, 15))
+        
+        self.proxy_btn = tk.Button(self.proxy_frame, text="启动代理", font=FONT_SMALL,
+                                    bg=ACCENT2, fg=TEXT_PRIMARY, relief=tk.FLAT,
+                                    command=self.toggle_proxy, cursor="hand2",
+                                    padx=10, pady=2)
+        self.proxy_btn.pack(side=tk.LEFT)
+        
+        self.settings_btn = tk.Button(self.proxy_frame, text="⚙", font=FONT_NORMAL,
+                                       bg=BG_CARD, fg=TEXT_SECONDARY, relief=tk.FLAT,
+                                       command=self.open_settings, cursor="hand2",
+                                       padx=4, pady=0)
+        self.settings_btn.pack(side=tk.LEFT, padx=(10, 0))
+        
+        # Main content
+        main = tk.Frame(self.root, bg=BG_DARK)
+        main.pack(fill=tk.BOTH, expand=True, padx=20, pady=15)
+        
+        # Left: Drop zone
+        left = tk.Frame(main, bg=BG_CARD, width=340)
+        left.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
+        left.pack_propagate(False)
+        
+        tk.Label(left, text="📥 拖拽游戏 .exe 到这里",
+                font=FONT_TITLE, bg=BG_CARD, fg=TEXT_PRIMARY).pack(pady=(30, 5))
+        
+        self.drop_zone = tk.Label(left,
+            text="╔══════════════════╗\n║                                        ║\n║        🎯  松开鼠标             ║\n║                                        ║\n╚══════════════════╝",
+            font=FONT_MONO, bg=BG_INPUT, fg=TEXT_SECONDARY,
+            justify=tk.CENTER, padx=20, pady=20)
+        self.drop_zone.pack(pady=10)
+        
+        tk.Label(left, text="或点击下方按钮选择",
+                font=FONT_SMALL, bg=BG_CARD, fg=TEXT_SECONDARY).pack()
+        
+        tk.Button(left, text="📁 浏览选择游戏...", font=FONT_NORMAL,
+                  bg=ACCENT2, fg=TEXT_PRIMARY, relief=tk.FLAT,
+                  command=self.browse_game, cursor="hand2",
+                  padx=20, pady=8).pack(pady=10)
+        
+        # Separator
+        ttk.Separator(left, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=20, pady=15)
+        
+        tk.Label(left, text="📋 状态日志", font=FONT_NORMAL,
+                bg=BG_CARD, fg=TEXT_SECONDARY).pack(anchor=tk.W, padx=20)
+        
+        self.log_area = scrolledtext.ScrolledText(left, height=8, font=FONT_MONO,
+            bg=BG_DARK, fg=GREEN, insertbackground=TEXT_PRIMARY,
+            relief=tk.FLAT, state=tk.DISABLED)
+        self.log_area.pack(fill=tk.BOTH, expand=True, padx=20, pady=(5, 20))
+        
+        # Right: Game list
+        right = tk.Frame(main, bg=BG_CARD, width=410)
+        right.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        
+        tk.Label(right, text="🎯 已安装翻译的游戏", font=FONT_TITLE,
+                bg=BG_CARD, fg=TEXT_PRIMARY).pack(anchor=tk.W, padx=20, pady=(20, 10))
+        
+        # Game list canvas+scrollbar
+        list_frame = tk.Frame(right, bg=BG_CARD)
+        list_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=(0, 10))
+        
+        self.game_canvas = tk.Canvas(list_frame, bg=BG_CARD, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.game_canvas.yview)
+        self.game_inner = tk.Frame(self.game_canvas, bg=BG_CARD)
+        
+        self.game_inner.bind("<Configure>",
+            lambda e: self.game_canvas.configure(scrollregion=self.game_canvas.bbox("all")))
+        self.game_canvas.create_window((0, 0), window=self.game_inner, anchor=tk.NW, 
+                                        width=380)
+        self.game_canvas.configure(yscrollcommand=scrollbar.set)
+        
+        self.game_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        # No games placeholder
+        self.no_games_label = tk.Label(self.game_inner,
+            text="还没有安装任何游戏\n拖拽 .exe 文件到左侧开始",
+            font=FONT_SMALL, bg=BG_CARD, fg=TEXT_SECONDARY, justify=tk.CENTER)
+        self.no_games_label.pack(pady=40)
+        
+        # Bottom bar
+        bottom = tk.Frame(self.root, bg=BG_CARD, height=40)
+        bottom.pack(fill=tk.X)
+        bottom.pack_propagate(False)
+        tk.Label(bottom, text="翻译引擎: DeepSeek AI | 日文→繁體中文 | ALT+T 切换原文/译文",
+                font=FONT_SMALL, bg=BG_CARD, fg=TEXT_SECONDARY).pack(side=tk.LEFT, padx=20)
+        
+        self.refresh_game_list()
+    
+    # ===== Drop / Browse =====
+    
+    def on_drop(self, event):
+        files = self.root.splitlist(event.data)
+        for f in files:
+            f = f.strip('{}')
+            if f.lower().endswith('.exe'):
+                self.process_game(f)
+                return
+        self.log("❌ 请拖入 .exe 文件")
+    
+    def browse_game(self):
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(
+            title="选择游戏 .exe 文件",
+            filetypes=[("可执行文件", "*.exe"), ("所有文件", "*.*")]
+        )
+        if path:
+            self.process_game(path)
+    
+    def process_game(self, exe_path):
+        if not is_unity_game(exe_path):
+            self.log(f"❌ 不是 Unity 游戏: {Path(exe_path).name}")
+            messagebox.showwarning("无法识别", "选择的文件不是 Unity 游戏。\n\nUnity 游戏需要有 _Data 文件夹。")
+            return
+        
+        info = get_game_info(exe_path)
+        self.log(f"✅ 识别到 Unity 游戏: {info['name']}")
+        self.log(f"   架构: {'IL2CPP' if info['il2cpp'] else 'Mono'}")
+        
+        if not info['il2cpp']:
+            self.log("⚠️ 暂只支持 IL2CPP 架构")
+            messagebox.showwarning("暂不支持", "当前版本只支持 IL2CPP 架构的 Unity 游戏。")
+            return
+        
+        # Check if already installed
+        if info['dir'] in self.games:
+            self.log("ℹ️ 已安装，直接启动...")
+            self.launch_game(info['dir'])
+            return
+        
+        # Install
+        self.log("📦 安装翻译框架...")
+        self.root.config(cursor="watch")
+        self.root.update()
+        
+        try:
+            install_framework(info['dir'])
+            self.games[info['dir']] = info
+            save_games(self.games)
+            self.log("✅ 安装完成!")
+            self.refresh_game_list()
+        except Exception as e:
+            self.log(f"❌ 安装失败: {e}")
+        finally:
+            self.root.config(cursor="")
+        
+        # Ask to launch
+        if messagebox.askyesno("安装完成", f"翻译框架已安装到:\n{info['dir']}\n\n是否立即启动游戏?"):
+            self.launch_game(info['dir'])
+    
+    # ===== Game List =====
+    
+    def refresh_game_list(self):
+        for w in self.game_inner.winfo_children():
+            w.destroy()
+        
+        if not self.games:
+            self.no_games_label = tk.Label(self.game_inner,
+                text="还没有安装任何游戏\n拖拽 .exe 文件到左侧开始",
+                font=FONT_SMALL, bg=BG_CARD, fg=TEXT_SECONDARY, justify=tk.CENTER)
+            self.no_games_label.pack(pady=40)
+            return
+        
+        for game_dir, info in self.games.items():
+            if not Path(game_dir).exists():
+                continue
+            
+            card = tk.Frame(self.game_inner, bg=BG_INPUT, padx=12, pady=8)
+            card.pack(fill=tk.X, padx=10, pady=3)
+            
+            # Game info
+            left = tk.Frame(card, bg=BG_INPUT)
+            left.pack(side=tk.LEFT)
+            tk.Label(left, text=f"🎮 {info['name']}", font=FONT_NORMAL,
+                    bg=BG_INPUT, fg=TEXT_PRIMARY).pack(anchor=tk.W)
+            tk.Label(left, text=info['dir'], font=("", 8),
+                    bg=BG_INPUT, fg=TEXT_SECONDARY).pack(anchor=tk.W)
+            
+            # Buttons
+            btn_frame = tk.Frame(card, bg=BG_INPUT)
+            btn_frame.pack(side=tk.RIGHT)
+            
+            tk.Button(btn_frame, text="▶ 启动", font=FONT_SMALL,
+                     bg=GREEN, fg="#000", relief=tk.FLAT,
+                     command=lambda d=game_dir: self.launch_game(d),
+                     cursor="hand2", padx=12, pady=3).pack(side=tk.LEFT, padx=2)
+            
+            tk.Button(btn_frame, text="✕ 移除", font=FONT_SMALL,
+                     bg="#555", fg=TEXT_PRIMARY, relief=tk.FLAT,
+                     command=lambda d=game_dir: self.remove_game(d),
+                     cursor="hand2", padx=8, pady=3).pack(side=tk.LEFT, padx=2)
+    
+    def launch_game(self, game_dir):
+        info = self.games.get(game_dir, {})
+        exe = info.get('exe', '')
+        
+        if not Path(exe).exists():
+            self.log("❌ 找不到游戏 exe")
+            return
+        
+        # Ensure proxy is running
+        if not check_proxy_running():
+            self.log("🔌 启动翻译代理...")
+            if not start_proxy():
+                self.log("❌ 代理启动失败")
+                messagebox.showerror("错误", "无法启动翻译代理服务器。\n请确认 Python 已安装且 translate_server.py 存在。")
+                return
+            self.log("✅ 代理已启动")
+        
+        self.log(f"🚀 启动游戏: {info.get('name', Path(exe).stem)}")
+        subprocess.Popen([exe], cwd=str(Path(exe).parent))
+        self.update_proxy_status()
+    
+    def remove_game(self, game_dir):
+        if messagebox.askyesno("确认", "确定要移除此游戏吗？\n（不会删除游戏文件，只移除翻译框架记录）"):
+            del self.games[game_dir]
+            save_games(self.games)
+            self.refresh_game_list()
+            self.log("🗑️ 已移除")
+    
+    # ===== Proxy =====
+    
+    def update_proxy_status(self):
+        running = check_proxy_running()
+        self.proxy_status = running
+        if running:
+            self.proxy_dot.config(fg=GREEN)
+            self.proxy_label.config(text="代理: 运行中")
+            self.proxy_btn.config(text="停止代理", bg=RED)
+        else:
+            self.proxy_dot.config(fg=RED)
+            self.proxy_label.config(text="代理: 已停止")
+            self.proxy_btn.config(text="启动代理", bg=ACCENT2)
+        
+        self.root.after(10000, self.update_proxy_status)
+    
+    def toggle_proxy(self):
+        if self.proxy_status:
+            os.system(f'taskkill /FI "WINDOWTITLE eq DeepSeek-Translator" /F >nul 2>&1')
+            time.sleep(0.3)
+            self.log("🔌 代理已停止")
+        else:
+            if start_proxy():
+                self.log("✅ 代理已启动")
+            else:
+                self.log("❌ 代理启动失败")
+        self.update_proxy_status()
+    
+    # ===== Settings =====
+    
+    def open_settings(self):
+        win = tk.Toplevel(self.root)
+        win.title("⚙️ AI 翻译设置")
+        win.geometry("460x320")
+        win.configure(bg=BG_CARD)
+        win.resizable(False, False)
+        win.transient(self.root)
+        win.grab_set()
+        
+        win.update_idletasks()
+        x = self.root.winfo_x() + (self.root.winfo_width() - 460) // 2
+        y = self.root.winfo_y() + (self.root.winfo_height() - 320) // 2
+        win.geometry(f"+{x}+{y}")
+        
+        pad = {"padx": 20, "pady": (10, 2)}
+        
+        tk.Label(win, text="⚙️ AI 翻译设置", font=FONT_TITLE,
+                bg=BG_CARD, fg=TEXT_PRIMARY).pack(**pad, anchor=tk.W)
+        
+        tk.Label(win, text="API Key", font=FONT_SMALL,
+                bg=BG_CARD, fg=TEXT_SECONDARY).pack(**pad, anchor=tk.W)
+        key_var = tk.StringVar(value=SETTINGS.get("api_key", ""))
+        key_entry = tk.Entry(win, textvariable=key_var, font=FONT_NORMAL,
+                            bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
+                            relief=tk.FLAT, show="•")
+        key_entry.pack(fill=tk.X, padx=20, pady=(0, 8))
+        
+        tk.Label(win, text="模型名称", font=FONT_SMALL,
+                bg=BG_CARD, fg=TEXT_SECONDARY).pack(**pad, anchor=tk.W)
+        model_var = tk.StringVar(value=SETTINGS.get("model", "deepseek-chat"))
+        model_combo = ttk.Combobox(win, textvariable=model_var, font=FONT_NORMAL,
+            values=["deepseek-chat", "deepseek-v4-flash", "deepseek-reasoner"],
+            state="readonly")
+        model_combo.pack(fill=tk.X, padx=20, pady=(0, 8))
+        
+        tk.Label(win, text="API 地址", font=FONT_SMALL,
+                bg=BG_CARD, fg=TEXT_SECONDARY).pack(**pad, anchor=tk.W)
+        url_var = tk.StringVar(value=SETTINGS.get("api_url", "https://api.deepseek.com/v1/chat/completions"))
+        url_entry = tk.Entry(win, textvariable=url_var, font=FONT_NORMAL,
+                            bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
+                            relief=tk.FLAT)
+        url_entry.pack(fill=tk.X, padx=20, pady=(0, 8))
+        
+        tk.Label(win, text="代理端口", font=FONT_SMALL,
+                bg=BG_CARD, fg=TEXT_SECONDARY).pack(**pad, anchor=tk.W)
+        port_var = tk.StringVar(value=str(SETTINGS.get("proxy_port", 18888)))
+        port_entry = tk.Entry(win, textvariable=port_var, font=FONT_NORMAL,
+                             bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
+                             relief=tk.FLAT, width=8)
+        port_entry.pack(fill=tk.X, padx=20, pady=(0, 8))
+        
+        btn_frame = tk.Frame(win, bg=BG_CARD)
+        btn_frame.pack(fill=tk.X, padx=20, pady=15)
+        
+        def save():
+            SETTINGS["api_key"] = key_var.get()
+            SETTINGS["model"] = model_var.get()
+            SETTINGS["api_url"] = url_var.get()
+            SETTINGS["proxy_port"] = int(port_var.get())
+            save_settings(SETTINGS)
+            self.log("⚙️ 设置已保存，重启代理后生效")
+            win.destroy()
+        
+        tk.Button(btn_frame, text="💾 保存", font=FONT_NORMAL,
+                 bg=ACCENT2, fg=TEXT_PRIMARY, relief=tk.FLAT,
+                 command=save, cursor="hand2", padx=20, pady=5).pack(side=tk.RIGHT, padx=5)
+        
+        tk.Button(btn_frame, text="取消", font=FONT_NORMAL,
+                 bg="#555", fg=TEXT_PRIMARY, relief=tk.FLAT,
+                 command=win.destroy, cursor="hand2", padx=20, pady=5).pack(side=tk.RIGHT, padx=5)
+    
+    # ===== Logging =====
+    
+    def log(self, msg):
+        self.log_area.config(state=tk.NORMAL)
+        self.log_area.insert(tk.END, msg + "\n")
+        self.log_area.see(tk.END)
+        self.log_area.config(state=tk.DISABLED)
+    
+    def run(self):
+        self.root.mainloop()
+
+
+# ===== 入口 =====
+
+def check_dependencies():
+    issues = []
+    if not BEPINEX_ZIP.exists():
+        issues.append(f"缺少 {BEPINEX_ZIP.name}")
+    if not XUAT_ZIP.exists():
+        issues.append(f"缺少 {XUAT_ZIP.name}")
+    if not PROXY_SCRIPT.exists():
+        issues.append(f"缺少 {PROXY_SCRIPT.name}")
+    return issues
+
+if __name__ == '__main__':
+    deps = check_dependencies()
+    if deps:
+        msg = "缺少以下文件，请确保它们与客户端在同一目录:\n\n" + "\n".join(f"  • {d}" for d in deps)
+        # Try tk messagebox
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showwarning("缺少依赖", msg)
+            root.destroy()
+        except:
+            print(msg)
+        sys.exit(1)
+    
+    app = GameTranslatorApp()
+    app.run()
