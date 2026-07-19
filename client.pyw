@@ -14,6 +14,7 @@ import json
 import zipfile
 import shutil
 import urllib.request
+import urllib.parse
 import subprocess
 import threading
 import time
@@ -1355,7 +1356,38 @@ class GameTranslatorApp:
         else:
             self.trans_placeholder.config(text="已清空，等待新的翻译...")
     
+    def poll_clipboard(self):
+        """监听剪贴板：配合 Textractor 等外部文字钩子工具"""
+        if not getattr(self, '_clipboard_running', True):
+            return
+        try:
+            text = self.root.clipboard_get()
+            if text and len(text) > 1 and text != getattr(self, '_clipboard_last', ''):
+                self._clipboard_last = text
+                # 检查是否含日文假名
+                if any('\u3040' <= c <= '\u30ff' for c in text):
+                    # 发送到代理翻译
+                    port = SETTINGS.get("proxy_port", 18888)
+                    url = f"http://127.0.0.1:{port}/translate?from=ja&to=zh-TW&text="
+                    import urllib.request
+                    try:
+                        req = urllib.request.Request(url + urllib.parse.quote(text, safe=''))
+                        with urllib.request.urlopen(req, timeout=5) as resp:
+                            translated = resp.read().decode('utf-8')
+                        # 显示到翻译面板
+                        item = {"time": time.strftime("%H:%M:%S"), "from": "ja",
+                                "to": "zh-TW", "original": text, "translated": translated}
+                        self._add_trans_item(item)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        self.root.after(500, self.poll_clipboard)
+    
     def run(self):
+        self._clipboard_last = ""
+        self._clipboard_running = True
+        self.poll_clipboard()
         self.root.mainloop()
 
 
