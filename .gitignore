@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+proxy.pid
+proxy_debug.log
+settings.json
+.zcode/

@@ -4,5 +4,35 @@
     "exe": "E:/game/CIRCLEMATE/CIRCLEMATE.exe",
     "dir": "E:/game/CIRCLEMATE",
     "il2cpp": true
+  },
+  "E:\\game\\RJ01336419\\MasyouSyoujo v1.01": {
+    "name": "MasyouSyoujo",
+    "exe": "E:\\game\\RJ01336419\\MasyouSyoujo v1.01\\MasyouSyoujo.exe",
+    "dir": "E:\\game\\RJ01336419\\MasyouSyoujo v1.01",
+    "il2cpp": false,
+    "mono": true,
+    "x64": false
+  },
+  "E:\\game\\shen\\shen\\Windows_64bit": {
+    "name": "kamiiro_no_otome",
+    "exe": "E:\\game\\shen\\shen\\Windows_64bit\\kamiiro_no_otome.exe",
+    "dir": "E:\\game\\shen\\shen\\Windows_64bit",
+    "il2cpp": false,
+    "mono": true,
+    "x64": true
+  },
+  "F:\\game\\Winter ~Life in the Countryside~ ver.25-03-13": {
+    "name": "WINTER",
+    "exe": "F:\\game\\Winter ~Life in the Countryside~ ver.25-03-13\\WINTER.exe",
+    "dir": "F:\\game\\Winter ~Life in the Countryside~ ver.25-03-13",
+    "il2cpp": true,
+    "mono": false,
+    "x64": true
+  },
+  "F:\\game\\[251202][白夜彩夢] あ、幽霊 (Ver1.10) [RJ01398124]\\ayuurei": {
+    "name": "Game",
+    "exe": "F:/game/[251202][白夜彩夢] あ、幽霊 (Ver1.10) [RJ01398124]/ayuurei/Game.exe",
+    "dir": "F:\\game\\[251202][白夜彩夢] あ、幽霊 (Ver1.10) [RJ01398124]\\ayuurei",
+    "engine": "nwjs"
   }
 }
