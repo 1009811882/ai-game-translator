@@ -935,8 +935,46 @@ class GameTranslatorApp:
             return
         
         if not is_unity_game(exe_path):
-            self.log(f"❌ 不是 Unity 游戏: {Path(exe_path).name}")
-            messagebox.showwarning("无法识别", "选择的文件不是 Unity 或 NW.js 游戏。")
+            # 不是 Unity，也不是 NW.js → 尝试 VN 通用 DLL 注入
+            exe_path_obj = Path(exe_path)
+            if exe_path_obj.suffix.lower() == '.exe':
+                game_dir = str(exe_path_obj.parent)
+                info = {
+                    "name": exe_path_obj.stem,
+                    "exe": str(exe_path_obj),
+                    "dir": game_dir,
+                    "engine": "vn"
+                }
+                self.log(f"✅ 识别到 VN/其他游戏: {info['name']}")
+                if game_dir in self.games:
+                    self.log("ℹ️ 已安装，直接启动...")
+                    self.launch_game(game_dir)
+                    return
+                
+                self.log("📦 安装通用翻译 DLL...")
+                self.root.config(cursor="watch")
+                self.root.update()
+                try:
+                    vn_dll_src = TOOLKIT_DIR / "version.dll"
+                    vn_dll_dest = Path(game_dir) / "version.dll"
+                    if vn_dll_src.exists():
+                        shutil.copy2(str(vn_dll_src), str(vn_dll_dest))
+                        self.log("已安装 version.dll 翻译钩子")
+                    self.games[game_dir] = info
+                    save_games(self.games)
+                    self.log("✅ 安装完成!")
+                    self.refresh_game_list()
+                except Exception as e:
+                    self.log(f"❌ 安装失败: {e}")
+                finally:
+                    self.root.config(cursor="")
+                
+                if messagebox.askyesno("安装完成", f"翻译 DLL 已安装到:\n{game_dir}\n\n启动游戏后自动生效\n是否立即启动?"):
+                    self.launch_game(game_dir)
+                return
+            
+            self.log(f"❌ 不是 Unity 游戏: {exe_path_obj.name}")
+            messagebox.showwarning("无法识别", "选择的文件不是 Unity、NW.js 或可执行文件。")
             return
         
         info = get_game_info(exe_path)
@@ -1014,10 +1052,10 @@ class GameTranslatorApp:
             top_row = tk.Frame(card, bg=BG_INPUT)
             top_row.pack(fill=tk.X)
             
-            arch_tag = "IL2CPP" if info.get('il2cpp') else ("Mono" if info.get('mono') else "NW.js")
+            arch_tag = "IL2CPP" if info.get('il2cpp') else ("Mono" if info.get('mono') else ("NW.js" if info.get('engine') == 'nwjs' else "VN"))
             if info.get('x64'):
                 arch_tag += " x64"
-            arch_color = "#00bcd4" if info.get('il2cpp') else ("#ff9800" if info.get('mono') else "#9c27b0")
+            arch_color = "#00bcd4" if info.get('il2cpp') else ("#ff9800" if info.get('mono') else ("#9c27b0" if info.get('engine') == 'nwjs' else "#607d8b"))
             
             # Name + tag (left)
             name_part = tk.Frame(top_row, bg=BG_INPUT)
@@ -1049,6 +1087,15 @@ class GameTranslatorApp:
     def launch_game(self, game_dir):
         info = self.games.get(game_dir, {})
         exe = info.get('exe', '')
+        
+        # VN 游戏：用注入器启动
+        if info.get('engine') == 'vn':
+            self.log(f"🚀 注入翻译 DLL 并启动: {info['name']}")
+            dll = str(Path(game_dir) / "version.dll")
+            subprocess.Popen([sys.executable, str(TOOLKIT_DIR / "injector.py"), exe, dll],
+                           cwd=str(game_dir))
+            self.update_proxy_status()
+            return
         
         # 对 NW.js 游戏，优先用通用启动器（绕过被改过的 Game.exe）
         if info.get('engine') == 'nwjs':

@@ -34,5 +34,11 @@
     "exe": "F:/game/[251202][白夜彩夢] あ、幽霊 (Ver1.10) [RJ01398124]/ayuurei/Game.exe",
     "dir": "F:\\game\\[251202][白夜彩夢] あ、幽霊 (Ver1.10) [RJ01398124]\\ayuurei",
     "engine": "nwjs"
+  },
+  "F:\\game\\母娘×シャッフル\\data": {
+    "name": "oyakoshu",
+    "exe": "F:\\game\\母娘×シャッフル\\data\\oyakoshu.exe",
+    "dir": "F:\\game\\母娘×シャッフル\\data",
+    "engine": "vn"
   }
 }

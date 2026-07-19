@@ -1,0 +1,18 @@
+EXPORTS
+  GetFileVersionInfoA=version.GetFileVersionInfoA @1
+  GetFileVersionInfoByHandle=version.GetFileVersionInfoByHandle @2
+  GetFileVersionInfoExA=version.GetFileVersionInfoExA @3
+  GetFileVersionInfoExW=version.GetFileVersionInfoExW @4
+  GetFileVersionInfoSizeA=version.GetFileVersionInfoSizeA @5
+  GetFileVersionInfoSizeExA=version.GetFileVersionInfoSizeExA @6
+  GetFileVersionInfoSizeExW=version.GetFileVersionInfoSizeExW @7
+  GetFileVersionInfoSizeW=version.GetFileVersionInfoSizeW @8
+  GetFileVersionInfoW=version.GetFileVersionInfoW @9
+  VerFindFileA=version.VerFindFileA @10
+  VerFindFileW=version.VerFindFileW @11
+  VerInstallFileA=version.VerInstallFileA @12
+  VerInstallFileW=version.VerInstallFileW @13
+  VerLanguageNameA=version.VerLanguageNameA @14
+  VerLanguageNameW=version.VerLanguageNameW @15
+  VerQueryValueA=version.VerQueryValueA @16
+  VerQueryValueW=version.VerQueryValueW @17
