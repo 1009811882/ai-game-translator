@@ -1378,12 +1378,52 @@ class GameTranslatorApp:
                         item = {"time": time.strftime("%H:%M:%S"), "from": "ja",
                                 "to": "zh-TW", "original": text, "translated": translated}
                         self._add_trans_item(item)
+                        self._update_overlay(text, translated)
                     except Exception:
                         pass
         except Exception:
             pass
         self.root.after(500, self.poll_clipboard)
     
+
+    def _ensure_overlay(self):
+        if hasattr(self, "_overlay") and self._overlay.winfo_exists():
+            return
+        self._overlay = tk.Toplevel(self.root)
+        self._overlay.title("翻译浮窗")
+        self._overlay.geometry("420x140+100+100")
+        self._overlay.attributes("-topmost", True)
+        self._overlay.overrideredirect(True)
+        self._overlay.configure(bg=BG_DARK)
+        close = tk.Button(self._overlay, text="✕", font=("", 8), bg=RED, fg="#fff",
+                         relief=tk.FLAT, command=self._overlay_hide, cursor="hand2", padx=4, pady=0)
+        close.place(relx=1.0, x=-2, y=2, anchor=tk.NE)
+        self._ov_orig = tk.Label(self._overlay, text="", font=FONT_SMALL,
+                                  bg=BG_DARK, fg="#ff9800", wraplength=380, justify=tk.LEFT)
+        self._ov_orig.pack(padx=12, pady=(10, 0), anchor=tk.W)
+        self._ov_trans = tk.Label(self._overlay, text="等待翻译...", font=FONT_NORMAL,
+                                   bg=BG_DARK, fg=GREEN, wraplength=380, justify=tk.LEFT)
+        self._ov_trans.pack(padx=12, pady=(4, 10), anchor=tk.W)
+        self._dx = self._dy = 0
+        def drag_start(e):
+            self._dx, self._dy = e.x, e.y
+        def drag_move(e):
+            x = self._overlay.winfo_x() + e.x - self._dx
+            y = self._overlay.winfo_y() + e.y - self._dy
+            self._overlay.geometry(f"+{x}+{y}")
+        self._overlay.bind("<Button-1>", drag_start)
+        self._overlay.bind("<B1-Motion>", drag_move)
+
+    def _update_overlay(self, orig, translated):
+        self._ensure_overlay()
+        self._ov_orig.config(text=orig[:200])
+        self._ov_trans.config(text=translated[:300])
+
+    def _overlay_hide(self):
+        if hasattr(self, "_overlay"):
+            self._overlay.destroy()
+        self._clipboard_running = False
+
     def run(self):
         self._clipboard_last = ""
         self._clipboard_running = True
