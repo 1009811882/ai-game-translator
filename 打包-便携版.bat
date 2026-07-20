@@ -195,66 +195,65 @@ REM ===== step 9: install pip =====
 call :log "--- 9. 安装 pip ---"
 if exist "%WORK_DIR%\embed\Scripts\pip.exe" (
     call :log "  pip 已安装，跳过"
-) else (
+    goto :pip_done
+)
+if not exist "%WORK_DIR%\get-pip.py" (
+    call :log "  下载 get-pip.py..."
+    curl -L --show-error -o "%WORK_DIR%\get-pip.py" "%GETPIP_URL%" >> "%LOGFILE%" 2>&1
     if not exist "%WORK_DIR%\get-pip.py" (
-        call :log "  下载 get-pip.py..."
-        curl -L --show-error -o "%WORK_DIR%\get-pip.py" "%GETPIP_URL%" >> "%LOGFILE%" 2>&1
-        if not exist "%WORK_DIR%\get-pip.py" (
-            call :log "[错误] 下载 get-pip.py 失败"
-            pause
-            exit /b 1
-        )
-    )
-    call :log "  运行 get-pip.py（用便携版 python）..."
-    pushd "%WORK_DIR%\embed"
-    call python.exe "..\get-pip.py" >> "%LOGFILE%" 2>&1
-    set PIP_RC=%errorlevel%
-    popd
-    if not "%PIP_RC%"=="0" (
-        call :log "[错误] pip 安装失败，退出码 %PIP_RC%"
+        call :log "[错误] 下载 get-pip.py 失败"
         pause
         exit /b 1
     )
-    call :log "  [OK] pip 安装完成"
 )
+call :log "  运行 get-pip.py（用便携版 python）..."
+pushd "%WORK_DIR%\embed"
+"%WORK_DIR%\embed\python.exe" "..\get-pip.py" >> "%LOGFILE%" 2>&1
+popd
+if not exist "%WORK_DIR%\embed\Scripts\pip.exe" (
+    call :log "[错误] pip 安装失败（Scripts\pip.exe 未生成）"
+    call :log "  查看 打包-便携版-日志.txt 里 get-pip.py 的输出"
+    pause
+    exit /b 1
+)
+call :log "  [OK] pip 安装完成"
+:pip_done
 
 REM ===== step 10: install tkinterdnd2 =====
 call :log "--- 10. 安装 tkinterdnd2 ---"
 if exist "%WORK_DIR%\embed\Lib\site-packages\tkinterdnd2" (
     call :log "  tkinterdnd2 已安装，跳过"
-) else (
-    pushd "%WORK_DIR%\embed"
-    call python.exe -m pip install tkinterdnd2 >> "%LOGFILE%" 2>&1
-    set TKDND_RC=%errorlevel%
-    popd
-    if not "%TKDND_RC%"=="0" (
-        call :log "[错误] tkinterdnd2 安装失败，退出码 %TKDND_RC%"
-        pause
-        exit /b 1
-    )
-    call :log "  [OK] tkinterdnd2 安装完成"
+    goto :tkdnd_done
 )
+pushd "%WORK_DIR%\embed"
+"%WORK_DIR%\embed\python.exe" -m pip install tkinterdnd2 >> "%LOGFILE%" 2>&1
+popd
+if not exist "%WORK_DIR%\embed\Lib\site-packages\tkinterdnd2" (
+    call :log "[错误] tkinterdnd2 安装失败（site-packages\tkinterdnd2 未生成）"
+    call :log "  查看 打包-便携版-日志.txt 里 pip 的输出"
+    pause
+    exit /b 1
+)
+call :log "  [OK] tkinterdnd2 安装完成"
+:tkdnd_done
 
 REM ===== step 11: verify =====
 call :log "--- 11. 验证 tkinter + tkinterdnd2 ---"
-pushd "%WORK_DIR%\embed"
-call python.exe -c "import tkinter; print('tkinter', tkinter.TkVersion)" >> "%LOGFILE%" 2>&1
-set TK_RC=%errorlevel%
-popd
-if not "%TK_RC%"=="0" (
-    call :log "[错误] tkinter 验证失败"
+"%WORK_DIR%\embed\python.exe" -c "import tkinter; print('tkinter', tkinter.TkVersion)" >> "%LOGFILE%" 2>&1
+if not exist "%WORK_DIR%\embed\Lib\tkinter\__init__.py" (
+    call :log "[警告] tkinter 包路径异常，验证可能失败"
+)
+"%WORK_DIR%\embed\python.exe" -c "import sys; print('tkinter test:', sys.modules.get('tkinter','not imported'))" >> "%LOGFILE%" 2>&1
+
+REM 用文件标记验证结果，避开 errorlevel 陷阱
+"%WORK_DIR%\embed\python.exe" -c "import tkinter, tkinterdnd2; open('_verify_ok.tmp','w').close()" >> "%LOGFILE%" 2>&1
+if not exist "%WORK_DIR%\embed\_verify_ok.tmp" (
+    call :log "[错误] tkinter/tkinterdnd2 验证失败"
+    call :log "  查看 打包-便携版-日志.txt 里 python 的输出"
     pause
     exit /b 1
 )
-pushd "%WORK_DIR%\embed"
-call python.exe -c "import tkinterdnd2; print('tkinterdnd2 OK')" >> "%LOGFILE%" 2>&1
-set DND_RC=%errorlevel%
-popd
-if not "%DND_RC%"=="0" (
-    call :log "[错误] tkinterdnd2 验证失败"
-    pause
-    exit /b 1
-)
+del "%WORK_DIR%\embed\_verify_ok.tmp"
 call :log "  [OK] 验证通过"
 
 REM ===== step 12: assemble distribution =====
