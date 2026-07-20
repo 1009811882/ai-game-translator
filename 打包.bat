@@ -17,6 +17,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM 关键诊断：确认 python 路径和版本（避免双 Python 导致 dll 不匹配）
+echo --- Python 环境诊断 ---
+python -c "import sys; print('Python 路径:', sys.executable); print('Python 版本:', sys.version)"
+echo.
+echo PATH 中的 python:
+where python
+echo.
+
 REM 检查 client.spec
 if not exist "client.spec" (
     echo [错误] 当前目录找不到 client.spec
@@ -52,7 +60,7 @@ if "%MISSING%"=="1" (
 )
 echo.
 
-REM 安装打包依赖
+REM 安装打包依赖（强制用当前 python 的 pip，避免装到别的 Python）
 echo --- 安装/更新打包依赖 ---
 python -m pip install --upgrade pyinstaller tkinterdnd2
 if errorlevel 1 (
@@ -60,20 +68,36 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+REM 验证 pyinstaller 装在了当前 python 上（避免双 Python 错位）
+echo.
+echo --- 验证 pyinstaller 归属 ---
+python -c "import PyInstaller; print('PyInstaller 版本:', PyInstaller.__version__); print('安装位置:', PyInstaller.__file__)"
+if errorlevel 1 (
+    echo [错误] 当前 python 找不到 PyInstaller，可能装到了别的 Python
+    echo 请检查系统里的多个 Python，建议卸载多余的，只保留一个
+    pause
+    exit /b 1
+)
 echo.
 
-REM 清理旧产物
-echo --- 清理旧打包产物 ---
+REM 清理旧产物和 PyInstaller 缓存（避免 dll 残留导致版本错位）
+echo --- 清理旧产物和缓存 ---
 if exist "build" rmdir /s /q "build"
 if exist "dist" rmdir /s /q "dist"
 echo   已清理 build/ dist/
+REM 清理 PyInstaller 缓存（避免跨 Python 版本的缓存污染）
+python -m PyInstaller.utils.cliutils.archive_viewer --version >nul 2>nul
+rmdir /s /q "%LOCALAPPDATA%\pyinstaller" 2>nul
+rmdir /s /q "%APPDATA%\pyinstaller" 2>nul
+echo   已清理 PyInstaller 缓存
 echo.
 
-REM 执行打包
+REM 执行打包（用 --clean 强制不用缓存）
 echo --- 开始打包（PyInstaller）---
 echo 这可能需要几分钟，请耐心等待...
 echo.
-pyinstaller client.spec
+python -m PyInstaller --clean --noconfirm client.spec
 if errorlevel 1 (
     echo.
     echo [错误] PyInstaller 打包失败
@@ -95,6 +119,25 @@ if not exist "dist\translate_server.exe" (
     pause
     exit /b 1
 )
+
+REM 关键验证：检查 python3xx.dll 是否在 _internal 目录
+echo --- 验证 Python DLL ---
+set DLL_OK=0
+for %%v in (311 312 313 310 39 38) do (
+    if exist "dist\client\_internal\python%%v.dll" (
+        echo   [OK] 找到 python%%v.dll
+        set DLL_OK=1
+    )
+)
+if not "%DLL_OK%"=="1" (
+    echo   [警告] _internal\ 下没找到任何 python3xx.dll
+    echo   这会导致 client.exe 启动时报 "Failed to load Python DLL"
+    echo   dist\client\_internal\ 内容:
+    dir /b "dist\client\_internal\*.dll" 2>nul
+    pause
+    exit /b 1
+)
+echo.
 
 REM 把 translate_server.exe 拷到 client 目录（与 client.exe 同级）
 echo --- 整理产物 ---
@@ -124,15 +167,16 @@ echo 分发包位置: dist\client\
 echo.
 echo 分发包内容:
 dir /b "dist\client\" | findstr /v "^_internal$"
-echo   + _internal\ （依赖与资源）
+echo   + _internal\ （依赖与资源，含 python3xx.dll）
+echo.
+echo 验证分发包:
+echo   1. 双击 dist\client\client.exe 应弹出 GUI 窗口
+echo   2. 首次启动会提示配置 API Key
+echo   3. 如果报 "Failed to load Python DLL"，说明环境仍有问题
 echo.
 echo 分发方式:
 echo   把整个 dist\client\ 文件夹打包成 zip 发给用户
 echo   用户解压后双击 client.exe 即可使用
 echo   无需安装 Python 或任何依赖
-echo.
-echo 首次使用提示:
-echo   新用户首次启动会弹窗提示配置 DeepSeek API Key
-echo   点右上角 ⚙ 按钮填入自己的 key 即可
 echo.
 pause
