@@ -68,7 +68,7 @@ client_exe = EXE(
     [],
     exclude_binaries=True,
     name='client',
-    console=False,
+    console=True,
     icon=None,
 )
 
@@ -78,7 +78,7 @@ client_coll = COLLECT(
     a.datas,
     name='client',
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
 )
 
