@@ -226,7 +226,7 @@ if exist "%WORK_DIR%\embed\Lib\site-packages\tkinterdnd2" (
     goto :tkdnd_done
 )
 pushd "%WORK_DIR%\embed"
-"%WORK_DIR%\embed\python.exe" -m pip install tkinterdnd2 >> "%LOGFILE%" 2>&1
+python.exe -m pip install tkinterdnd2 >> "%LOGFILE%" 2>&1
 popd
 if not exist "%WORK_DIR%\embed\Lib\site-packages\tkinterdnd2" (
     call :log "[错误] tkinterdnd2 安装失败（site-packages\tkinterdnd2 未生成）"
@@ -239,14 +239,12 @@ call :log "  [OK] tkinterdnd2 安装完成"
 
 REM ===== step 11: verify =====
 call :log "--- 11. 验证 tkinter + tkinterdnd2 ---"
-"%WORK_DIR%\embed\python.exe" -c "import tkinter; print('tkinter', tkinter.TkVersion)" >> "%LOGFILE%" 2>&1
-if not exist "%WORK_DIR%\embed\Lib\tkinter\__init__.py" (
-    call :log "[警告] tkinter 包路径异常，验证可能失败"
-)
-"%WORK_DIR%\embed\python.exe" -c "import sys; print('tkinter test:', sys.modules.get('tkinter','not imported'))" >> "%LOGFILE%" 2>&1
-
-REM 用文件标记验证结果，避开 errorlevel 陷阱
-"%WORK_DIR%\embed\python.exe" -c "import tkinter, tkinterdnd2; open('_verify_ok.tmp','w').close()" >> "%LOGFILE%" 2>&1
+pushd "%WORK_DIR%\embed"
+python.exe -c "import tkinter; print('tkinter', tkinter.TkVersion)" >> "%LOGFILE%" 2>&1
+python.exe -c "import tkinterdnd2; print('tkinterdnd2 OK')" >> "%LOGFILE%" 2>&1
+REM 验证成功则创建标记文件（python 脚本只在 import 都成功时才创建）
+python.exe -c "import tkinter, tkinterdnd2; open('_verify_ok.tmp','w').close(); print('verify OK')" >> "%LOGFILE%" 2>&1
+popd
 if not exist "%WORK_DIR%\embed\_verify_ok.tmp" (
     call :log "[错误] tkinter/tkinterdnd2 验证失败"
     call :log "  查看 打包-便携版-日志.txt 里 python 的输出"
