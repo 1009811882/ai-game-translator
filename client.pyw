@@ -1,9 +1,9 @@
 """
-Unity 游戏日→中翻译客户端
+AI 游戏日→中翻译客户端
 =================================
 拖拽游戏.exe → 自动安装翻译框架 → 一键启动游戏
 
-支持: IL2CPP (BepInEx 6) 和 Mono (BepInEx 5)
+支持: Unity IL2CPP + Mono / NW.js / RPG Maker / VN
 
 需要: pip install tkinterdnd2
 """
@@ -30,12 +30,12 @@ if getattr(sys, 'frozen', False):
 else:
     BUNDLE_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
 
-# 可写用户数据目录：Windows 用 %APPDATA%，其他平台用 ~/.unity-auto-translator
+# 可写用户数据目录：Windows 用 %APPDATA%，其他平台用 ~/.ai-game-translator
 # 分离出来的原因：打包后 BUNDLE_DIR（尤其装到 Program Files）可能是只读的
 if sys.platform == 'win32':
-    USER_DATA_DIR = Path(os.environ.get('APPDATA', str(Path.home()))) / 'unity-auto-translator'
+    USER_DATA_DIR = Path(os.environ.get('APPDATA', str(Path.home()))) / 'ai-game-translator'
 else:
-    USER_DATA_DIR = Path.home() / '.unity-auto-translator'
+    USER_DATA_DIR = Path.home() / '.ai-game-translator'
 USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 GAMES_JSON = USER_DATA_DIR / "games.json"
@@ -709,7 +709,7 @@ def install_nwjs_hook(game_dir, log_callback=None):
 class GameTranslatorApp:
     def __init__(self):
         self.root = TkinterDnD.Tk()
-        self.root.title("Unity 游戏日→中翻译工具")
+        self.root.title("AI 游戏日→中翻译工具")
         self.root.geometry("880x680")
         self.root.configure(bg=BG_DARK)
         self.root.resizable(False, False)
@@ -731,7 +731,7 @@ class GameTranslatorApp:
         top.pack(fill=tk.X)
         top.pack_propagate(False)
         
-        tk.Label(top, text="🎮 Unity 游戏日→中翻译工具",
+        tk.Label(top, text="🎮 AI 游戏日→中翻译工具",
                 font=FONT_TITLE, bg=BG_CARD, fg=TEXT_PRIMARY).pack(side=tk.LEFT, padx=20, pady=10)
         
         # Proxy indicator
@@ -876,7 +876,7 @@ class GameTranslatorApp:
         bottom = tk.Frame(self.root, bg=BG_CARD, height=40)
         bottom.pack(fill=tk.X)
         bottom.pack_propagate(False)
-        tk.Label(bottom, text="翻译引擎: DeepSeek AI | 日文→繁體中文 | ALT+T 切换原文/译文 | 支持 IL2CPP + Mono",
+        tk.Label(bottom, text="翻译引擎: DeepSeek AI | 日文→繁體中文 | ALT+T 切换原文/译文 | 支持 Unity + NW.js + VN",
                 font=FONT_SMALL, bg=BG_CARD, fg=TEXT_SECONDARY).pack(side=tk.LEFT, padx=20)
         
         self.refresh_game_list()
@@ -1147,6 +1147,7 @@ class GameTranslatorApp:
             if TEXTRACTOR_EXE.exists():
                 subprocess.Popen([str(TEXTRACTOR_EXE)])
                 self.log("📋 Textractor 已启动，请在窗口中 Attach 游戏进程")
+            self._start_overlay()  # VN 模式：启动翻译浮窗 + 剪贴板监听
             self.update_proxy_status()
             return
         
@@ -1476,11 +1477,15 @@ class GameTranslatorApp:
             self._overlay.destroy()
         self._clipboard_running = False
 
+    def _start_overlay(self):
+        """确认使用翻译方案后，启动浮窗和剪贴板监听"""
+        if not getattr(self, '_clipboard_running', False):
+            self._clipboard_running = True
+            self._ensure_overlay()
+            self.poll_clipboard()
+
     def run(self):
         self._clipboard_last = ""
-        self._clipboard_running = True
-        self._ensure_overlay()  # 启动时直接显示浮窗
-        self.poll_clipboard()
         self.root.mainloop()
 
 

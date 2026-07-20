@@ -1,4 +1,4 @@
-Unity 游戏日->中翻译工具
+AI 游戏日->中翻译工具
 ========================
 
 【首次使用】
@@ -53,7 +53,7 @@ A: 右侧游戏卡片上的"✕ 移除"按钮只移除记录，
 
 【数据存储位置】
 你的设置和游戏列表保存在：
-  %APPDATA%\unity-auto-translator\
+  %APPDATA%\ai-game-translator\
   - settings.json  （API Key 等设置）
   - games.json      （已安装游戏列表）
 

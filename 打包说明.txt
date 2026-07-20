@@ -38,9 +38,9 @@
    e. 安装 pip（用 get-pip.py）
    f. 安装 tkinterdnd2
    g. 验证 tkinter + tkinterdnd2 能正常 import
-   h. 组装分发包到 dist\unity-auto-translator\
+   h. 组装分发包到 dist\ai-game-translator\
 
-2. 打包完成后产物在 dist\unity-auto-translator\：
+2. 打包完成后产物在 dist\ai-game-translator\：
    - 启动翻译工具.bat   用户双击这个
    - client.pyw         主程序
    - python\            便携 Python（约 44MB，含 tkinter + tkinterdnd2）
@@ -50,11 +50,11 @@
    - Textractor\
    - README.txt
 
-3. 把 dist\unity-auto-translator\ 整个文件夹打包成 zip 分发给用户
+3. 把 dist\ai-game-translator\ 整个文件夹打包成 zip 分发给用户
 
 
 【验证打包结果】
-- 双击 dist\unity-auto-translator\启动翻译工具.bat
+- 双击 dist\ai-game-translator\启动翻译工具.bat
 - 应弹出 GUI 窗口
 - 首次启动应弹窗提示"需要配置 API Key"
 - 点 ⚙ 填入 DeepSeek key 后保存
@@ -86,7 +86,7 @@ A: 检查网络，pip 需要从 PyPI 下载
 【分发前的检查清单】
 [ ] games.json 已清空为 {}
 [ ] 代码里没有硬编码的 API key（grep 确认）
-[ ] dist\unity-auto-translator\python\python.exe 存在
-[ ] dist\unity-auto-translator\启动翻译工具.bat 存在
+[ ] dist\ai-game-translator\python\python.exe 存在
+[ ] dist\ai-game-translator\启动翻译工具.bat 存在
 [ ] 在干净 Windows 机器上测试过启动 + 拖游戏 + 翻译流程
 [ ] README.txt 已包含在分发包里

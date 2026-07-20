@@ -1,8 +1,8 @@
 """
-DeepSeek Translation Proxy Server for XUnity Auto Translator
-=============================================================
-通用翻译代理 - 支持任意 Unity 游戏
-启动后 XUAT 会通过 http://127.0.0.1:18888/translate 调用此代理
+AI Game Translation Proxy Server
+=================================
+通用翻译代理 - 支持 Unity / NW.js / RPG Maker / VN 游戏
+启动后翻译插件会通过 http://127.0.0.1:18888/translate 调用此代理
 
 用法: python translate_server.py [--port 18888] [--model deepseek-chat] [--batch | --no-batch]
 

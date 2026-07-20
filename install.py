@@ -1,10 +1,10 @@
 """
-Unity 游戏日→中翻译 一键安装器
+AI 游戏日→中翻译 一键安装器
 ================================
 用法: python install.py <游戏目录>
 
 功能:
-1. 自动检测 Unity 版本和架构 (IL2CPP / Mono)
+1. 自动检测游戏引擎和架构 (Unity IL2CPP / Mono / NW.js / VN)
 2. 安装 BepInEx 框架 (IL2CPP: BepInEx 6, Mono: BepInEx 5)
 3. 安装 XUnity Auto Translator
 4. 创建配置文件 (日文→繁体中文, DeepSeek API)

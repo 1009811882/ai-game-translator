@@ -11,7 +11,7 @@ set "PY_VER=3.11.9"
 set "EMBED_URL=https://www.python.org/ftp/python/%PY_VER%/python-%PY_VER%-embed-amd64.zip"
 set "FULL_URL=https://www.python.org/ftp/python/%PY_VER%/python-%PY_VER%-amd64.zip"
 set "GETPIP_URL=https://bootstrap.pypa.io/get-pip.py"
-set "DIST_DIR=dist\unity-auto-translator"
+set "DIST_DIR=dist\ai-game-translator"
 set "WORK_DIR=_build_portable"
 REM LOGFILE 用绝对路径，不拼接 %~dp0
 set "LOGFILE=%CD%\打包-便携版-日志.txt"
