@@ -10,7 +10,7 @@ echo  bat 路径: %~dp0 >> "%LOGFILE%"
 echo ============================================ >> "%LOGFILE%"
 echo. >> "%LOGFILE%"
 
-REM 检查 client.pyw
+REM ===== check client.pyw =====
 if not exist "client.pyw" (
     echo [错误] 当前目录找不到 client.pyw >> "%LOGFILE%"
     echo 当前目录: %CD% >> "%LOGFILE%"
@@ -20,7 +20,7 @@ if not exist "client.pyw" (
 )
 echo [OK] client.pyw 存在 >> "%LOGFILE%"
 
-REM 检查 Python
+REM ===== check python (must use python, not pythonw, to capture errors) =====
 echo. >> "%LOGFILE%"
 echo --- 检查 python --- >> "%LOGFILE%"
 where python >> "%LOGFILE%" 2>&1
@@ -34,12 +34,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM 检查 Python 版本
+REM ===== check python version =====
 echo. >> "%LOGFILE%"
 echo --- Python 版本 --- >> "%LOGFILE%"
 python --version >> "%LOGFILE%" 2>&1
 
-REM 检查 tkinterdnd2，缺失则自动安装
+REM ===== check tkinterdnd2, auto-install if missing =====
 echo. >> "%LOGFILE%"
 echo --- 检查 tkinterdnd2 --- >> "%LOGFILE%"
 python -c "import tkinterdnd2" >> "%LOGFILE%" 2>&1
@@ -71,7 +71,7 @@ if errorlevel 1 (
 )
 
 :start_client
-REM 用 python 启动 client.pyw，捕获所有报错
+REM ===== launch client.pyw with python to capture errors =====
 echo. >> "%LOGFILE%"
 echo ============================================ >> "%LOGFILE%"
 echo --- 启动 client.pyw --- >> "%LOGFILE%"
@@ -81,7 +81,7 @@ set CLIENT_RC=%errorlevel%
 echo. >> "%LOGFILE%"
 echo client.pyw 退出码: %CLIENT_RC% >> "%LOGFILE%"
 
-REM 退出码非 0 才弹日志（GUI 正常关闭时退出码可能是 0，不需要看日志）
+REM ===== only show log if client exited with error =====
 if not "%CLIENT_RC%"=="0" (
     start notepad "%LOGFILE%"
 )

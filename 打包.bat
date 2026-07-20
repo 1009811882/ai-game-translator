@@ -8,7 +8,7 @@ echo  生成可分发的 client.exe（无需装 Python）
 echo ============================================
 echo.
 
-REM 检查 Python
+REM ===== check python =====
 where python >nul 2>nul
 if errorlevel 1 (
     echo [错误] 未找到 python，请先安装 Python 3.8+ 并加入 PATH
@@ -17,7 +17,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM 关键诊断：确认 python 路径和版本（避免双 Python 导致 dll 不匹配）
+REM ===== diagnose python env (avoid dual-python dll mismatch) =====
 echo --- Python 环境诊断 ---
 python -c "import sys; print('Python 路径:', sys.executable); print('Python 版本:', sys.version)"
 echo.
@@ -25,7 +25,7 @@ echo PATH 中的 python:
 where python
 echo.
 
-REM 检查 client.spec
+REM ===== check client.spec =====
 if not exist "client.spec" (
     echo [错误] 当前目录找不到 client.spec
     echo 请确保在项目根目录运行此脚本
@@ -33,7 +33,7 @@ if not exist "client.spec" (
     exit /b 1
 )
 
-REM 检查关键资源文件
+REM ===== check resource files =====
 echo --- 检查资源文件 ---
 set MISSING=0
 for %%f in (client.pyw translate_server.py install.py injector.py nwjs_hook.js ^
@@ -60,7 +60,7 @@ if "%MISSING%"=="1" (
 )
 echo.
 
-REM 安装打包依赖（强制用当前 python 的 pip，避免装到别的 Python）
+REM ===== install build deps (use current python's pip to avoid wrong python) =====
 echo --- 安装/更新打包依赖 ---
 python -m pip install --upgrade pyinstaller tkinterdnd2
 if errorlevel 1 (
@@ -69,9 +69,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM 验证 pyinstaller 装在了当前 python 上（避免双 Python 错位）
+REM ===== verify pyinstaller is on current python =====
 echo.
-echo --- 验证 pyinstaller 归属 ---
+echo --- 验证 PyInstaller 归属 ---
 python -c "import PyInstaller; print('PyInstaller 版本:', PyInstaller.__version__); print('安装位置:', PyInstaller.__file__)"
 if errorlevel 1 (
     echo [错误] 当前 python 找不到 PyInstaller，可能装到了别的 Python
@@ -81,19 +81,17 @@ if errorlevel 1 (
 )
 echo.
 
-REM 清理旧产物和 PyInstaller 缓存（避免 dll 残留导致版本错位）
+REM ===== clean old artifacts and pyinstaller cache =====
 echo --- 清理旧产物和缓存 ---
 if exist "build" rmdir /s /q "build"
 if exist "dist" rmdir /s /q "dist"
 echo   已清理 build/ dist/
-REM 清理 PyInstaller 缓存（避免跨 Python 版本的缓存污染）
-python -m PyInstaller.utils.cliutils.archive_viewer --version >nul 2>nul
 rmdir /s /q "%LOCALAPPDATA%\pyinstaller" 2>nul
 rmdir /s /q "%APPDATA%\pyinstaller" 2>nul
 echo   已清理 PyInstaller 缓存
 echo.
 
-REM 执行打包（用 --clean 强制不用缓存）
+REM ===== run pyinstaller with --clean to avoid cache pollution =====
 echo --- 开始打包（PyInstaller）---
 echo 这可能需要几分钟，请耐心等待...
 echo.
@@ -108,7 +106,7 @@ echo.
 echo [OK] PyInstaller 打包完成
 echo.
 
-REM 检查产物
+REM ===== check outputs =====
 if not exist "dist\client\client.exe" (
     echo [错误] 打包后未找到 dist\client\client.exe
     pause
@@ -120,7 +118,7 @@ if not exist "dist\translate_server.exe" (
     exit /b 1
 )
 
-REM 关键验证：检查 python3xx.dll 是否在 _internal 目录
+REM ===== verify python3xx.dll is in _internal =====
 echo --- 验证 Python DLL ---
 set DLL_OK=0
 for %%v in (311 312 313 310 39 38) do (
@@ -139,7 +137,7 @@ if not "%DLL_OK%"=="1" (
 )
 echo.
 
-REM 把 translate_server.exe 拷到 client 目录（与 client.exe 同级）
+REM ===== copy translate_server.exe into client folder =====
 echo --- 整理产物 ---
 copy /Y "dist\translate_server.exe" "dist\client\translate_server.exe" >nul
 if errorlevel 1 (
@@ -150,13 +148,13 @@ if errorlevel 1 (
 echo [OK] translate_server.exe 已拷到 dist\client\
 echo.
 
-REM 把 README 也拷进分发包
+REM ===== copy README into distribution =====
 if exist "README.txt" (
     copy /Y "README.txt" "dist\client\README.txt" >nul
     echo [OK] README.txt 已拷到 dist\client\
 )
 
-REM 清理多余的 translate_server.exe（已拷走，根目录的不需要）
+REM ===== remove redundant translate_server.exe in dist root =====
 if exist "dist\translate_server.exe" del "dist\translate_server.exe"
 
 echo ============================================
