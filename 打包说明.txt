@@ -1,72 +1,92 @@
-打包说明（开发者用）
-==================
+打包说明（便携版，开发者用）
+============================
 
-本文件说明如何用 PyInstaller 把项目打包成分发给新用户的 exe 包。
-新用户拿到包后无需安装 Python 或任何依赖，双击 client.exe 即可使用。
+本文件说明如何用 打包-便携版.bat 把项目打包成免安装 Python 的分发包。
+新用户拿到包后无需安装 Python 或任何依赖，双击 启动翻译工具.bat 即可使用。
+
+
+【原理】
+不用 PyInstaller（其 bootloader 的 CFG 机制会导致 python dll 加载失败），
+改用 Python 官方嵌入式版（embeddable zip）+ 手动集成 tkinter + pip 装 tkinterdnd2，
+组装成一个自带 Python 运行时的文件夹。
 
 
 【环境要求】
-- Windows 机器（PyInstaller 不能跨平台打包，Mac 上打出来的 exe 跑不了）
-- Python 3.8+（建议 3.10/3.11，跟目标用户的系统兼容性好）
+- Windows 机器
+- 需要联网（下载 Python 嵌入式版和完整版，约 45MB）
 - 项目根目录所有文件齐全：
   client.pyw, translate_server.py, install.py, injector.py, nwjs_hook.js
   BepInEx-IL2CPP.zip, BepInEx-Mono.zip, BepInEx-Mono-x64.zip
   XUAT-IL2CPP.zip, XUAT-Mono.zip
   nw.exe, version.dll
   Textractor/ 整个目录
-  client.spec
+  打包-便携版.bat, 启动翻译工具.bat, README.txt
 
 
 【打包步骤】
 
-1. 安装打包依赖
-   pip install pyinstaller tkinterdnd2
+1. 双击 打包-便携版.bat
 
-2. 执行打包
-   pyinstaller client.spec
+   脚本会自动完成：
+   a. 下载 Python 3.11.9 嵌入式版（约 11MB）
+   b. 下载 Python 3.11.9 完整版（约 33MB，用于提取 tkinter）
+   c. 从完整版提取 tkinter 文件到嵌入式版：
+      - _tkinter.pyd, tcl86t.dll, tk86t.dll -> python\ 根目录
+      - Lib\tkinter\ -> python\Lib\tkinter\
+      - tcl\ -> python\tcl\
+   d. 配置 python311._pth（启用 import site，加 Lib 和 site-packages 路径）
+   e. 安装 pip（用 get-pip.py）
+   f. 安装 tkinterdnd2
+   g. 验证 tkinter + tkinterdnd2 能正常 import
+   h. 组装分发包到 dist\unity-auto-translator\
 
-3. 打包完成后产物在 dist/ 目录：
-   dist/client/client.exe            主程序
-   dist/client/_internal/            依赖与资源
-   dist/translate_server.exe         翻译代理
+2. 打包完成后产物在 dist\unity-auto-translator\：
+   - 启动翻译工具.bat   用户双击这个
+   - client.pyw         主程序
+   - python\            便携 Python（约 44MB，含 tkinter + tkinterdnd2）
+   - translate_server.py / install.py / injector.py / nwjs_hook.js
+   - BepInEx-*.zip / XUAT-*.zip
+   - nw.exe / version.dll
+   - Textractor\
+   - README.txt
 
-4. 把 dist/translate_server.exe 拷到 dist/client/ 目录下
-   （与 client.exe 同级）
-   这一步必须做，否则 client.exe 启动代理会失败
-
-5. 把 dist/client/ 整个文件夹打包成 zip 分发给用户
-   用户解压后双击 client.exe 即可
+3. 把 dist\unity-auto-translator\ 整个文件夹打包成 zip 分发给用户
 
 
 【验证打包结果】
-- 在一台没装 Python 的 Windows 上测试
-- 双击 client.exe 应弹出 GUI 窗口
+- 双击 dist\unity-auto-translator\启动翻译工具.bat
+- 应弹出 GUI 窗口
 - 首次启动应弹窗提示"需要配置 API Key"
 - 点 ⚙ 填入 DeepSeek key 后保存
 - 拖入游戏 exe 测试完整流程
 
 
+【分发包体积】
+- 未压缩约 150MB（便携 Python 44MB + BepInEx-IL2CPP.zip 33MB + Textractor 69MB）
+- zip 压缩后约 90MB
+- 如需瘦身可考虑按需下载 BepInEx/Textractor，但会牺牲离线可用性
+
+
 【常见打包问题】
 
-Q: 打包时报 ModuleNotFoundError: tkinterdnd2
-A: 确认 pip install tkinterdnd2 装的是给打包用的那个 Python，
-   不是系统其他 Python。
+Q: 下载 Python 失败
+A: 检查网络，或手动下载以下两个文件放到 _build_portable\ 目录：
+   - https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip
+   - https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.zip
+   然后重新跑 打包-便携版.bat
 
-Q: 运行 client.exe 报 "Unable to load tkdnd library"
-A: spec 里 collect_all('tkinterdnd2') 没生效，检查 PyInstaller 版本
-   (需 5.0+)，以及 spec 文件里 datas/binaries 是否合并了 tkdnd_*。
+Q: tkinter 验证失败
+A: 检查 _build_portable\full\ 目录是否有 DLLs\_tkinter.pyd 等文件
+   完整版 zip 可能下载不完整
 
-Q: 启动代理失败
-A: 检查 dist/client/ 下是否有 translate_server.exe（步骤 4）。
-
-Q: 杀毒软件拦截
-A: PyInstaller exe + DLL 注入容易被误报，这是通病。
-   根治需代码签名证书（付费）。可建议用户加白名单。
+Q: tkinterdnd2 安装失败
+A: 检查网络，pip 需要从 PyPI 下载
 
 
 【分发前的检查清单】
 [ ] games.json 已清空为 {}
 [ ] 代码里没有硬编码的 API key（grep 确认）
-[ ] dist/client/ 下同时有 client.exe 和 translate_server.exe
+[ ] dist\unity-auto-translator\python\python.exe 存在
+[ ] dist\unity-auto-translator\启动翻译工具.bat 存在
 [ ] 在干净 Windows 机器上测试过启动 + 拖游戏 + 翻译流程
 [ ] README.txt 已包含在分发包里
