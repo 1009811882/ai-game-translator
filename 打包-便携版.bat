@@ -180,16 +180,16 @@ call :log "  [OK] tkinter 集成完成"
 
 REM ===== step 8: rewrite _pth =====
 call :log "--- 8. 配置 python311._pth ---"
-(
-echo python311.zip
-echo .
-echo Lib
-echo Lib\site-packages
-echo.
-echo # Uncomment to run site.main() (automatically imported by site)
-echo import site
-) > "%WORK_DIR%\embed\python311._pth"
+echo python311.zip> "%WORK_DIR%\embed\python311._pth"
+echo .>> "%WORK_DIR%\embed\python311._pth"
+echo Lib>> "%WORK_DIR%\embed\python311._pth"
+echo Lib\site-packages>> "%WORK_DIR%\embed\python311._pth"
+echo.>> "%WORK_DIR%\embed\python311._pth"
+echo # Uncomment to run site.main() (automatically imported by site)>> "%WORK_DIR%\embed\python311._pth"
+echo import site>> "%WORK_DIR%\embed\python311._pth"
 call :log "  [OK] _pth 已配置"
+call :log "  _pth 内容:"
+type "%WORK_DIR%\embed\python311._pth" >> "%LOGFILE%"
 
 REM ===== step 9: install pip =====
 call :log "--- 9. 安装 pip ---"
