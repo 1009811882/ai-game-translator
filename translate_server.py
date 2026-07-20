@@ -23,7 +23,7 @@ import time
 import threading
 
 # ===== 配置 - 可通过命令行参数覆盖 =====
-DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "YOUR_DEEPSEEK_API_KEY")
+DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions"
 MODEL = "deepseek-chat"
 LISTEN_PORT = 18888

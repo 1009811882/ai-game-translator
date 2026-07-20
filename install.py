@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 # ===== 配置 =====
-DEEPSEEK_API_KEY = "YOUR_DEEPSEEK_API_KEY"
+DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 PROXY_PORT = 18888
 SCRIPT_DIR = Path(__file__).parent
 # ===============

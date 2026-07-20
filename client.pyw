@@ -24,30 +24,60 @@ from pathlib import Path
 from tkinterdnd2 import TkinterDnD, DND_FILES
 
 # ===== 配置 =====
-TOOLKIT_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
-GAMES_JSON = TOOLKIT_DIR / "games.json"
-SETTINGS_JSON = TOOLKIT_DIR / "settings.json"
-BEPINEX_ZIP = TOOLKIT_DIR / "BepInEx-IL2CPP.zip"
-XUAT_ZIP = TOOLKIT_DIR / "XUAT-IL2CPP.zip"
-BEPINEX_MONO_ZIP = TOOLKIT_DIR / "BepInEx-Mono.zip"
-XUAT_MONO_ZIP = TOOLKIT_DIR / "XUAT-Mono.zip"
-BEPINEX_MONO_X64_ZIP = TOOLKIT_DIR / "BepInEx-Mono-x64.zip"
-PROXY_SCRIPT = TOOLKIT_DIR / "translate_server.py"
+# 只读资源根目录：打包态指向 PyInstaller 解压目录，源码态指向脚本目录
+if getattr(sys, 'frozen', False):
+    BUNDLE_DIR = Path(sys._MEIPASS)
+else:
+    BUNDLE_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
+
+# 可写用户数据目录：Windows 用 %APPDATA%，其他平台用 ~/.unity-auto-translator
+# 分离出来的原因：打包后 BUNDLE_DIR（尤其装到 Program Files）可能是只读的
+if sys.platform == 'win32':
+    USER_DATA_DIR = Path(os.environ.get('APPDATA', str(Path.home()))) / 'unity-auto-translator'
+else:
+    USER_DATA_DIR = Path.home() / '.unity-auto-translator'
+USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+GAMES_JSON = USER_DATA_DIR / "games.json"
+SETTINGS_JSON = USER_DATA_DIR / "settings.json"
+BEPINEX_ZIP = BUNDLE_DIR / "BepInEx-IL2CPP.zip"
+XUAT_ZIP = BUNDLE_DIR / "XUAT-IL2CPP.zip"
+BEPINEX_MONO_ZIP = BUNDLE_DIR / "BepInEx-Mono.zip"
+XUAT_MONO_ZIP = BUNDLE_DIR / "XUAT-Mono.zip"
+BEPINEX_MONO_X64_ZIP = BUNDLE_DIR / "BepInEx-Mono-x64.zip"
+PROXY_SCRIPT = BUNDLE_DIR / "translate_server.py"
+NWJS_HOOK_JS = BUNDLE_DIR / "nwjs_hook.js"
+VN_DLL = BUNDLE_DIR / "version.dll"
+NW_EXE = BUNDLE_DIR / "nw.exe"
+TEXTRACTOR_EXE = BUNDLE_DIR / "Textractor" / "Textractor" / "x64" / "Textractor.exe"
 
 # Mono 依赖包下载地址
 BEPINEX_MONO_URL = "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x86_5.4.23.5.zip"
 BEPINEX_MONO_X64_URL = "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x64_5.4.23.5.zip"
 XUAT_MONO_URL = "https://github.com/bbepis/XUnity.AutoTranslator/releases/download/v5.4.1/XUnity.AutoTranslator-BepInEx-5.4.1.zip"
 
-# 默认设置
+# 默认设置（api_key 留空，新用户首次启动需自行填入）
 DEFAULT_SETTINGS = {
-    "api_key": "YOUR_DEEPSEEK_API_KEY",
+    "api_key": "",
     "model": "deepseek-chat",
     "api_url": "https://api.deepseek.com/v1/chat/completions",
     "proxy_port": 18888
 }
 
+def _migrate_user_data(filename):
+    """老用户迁移：若 USER_DATA_DIR 中没有该文件但 BUNDLE_DIR 有（旧版残留），复制过去"""
+    dst = USER_DATA_DIR / filename
+    if dst.exists():
+        return
+    src = BUNDLE_DIR / filename
+    if src.exists():
+        try:
+            shutil.copy2(str(src), str(dst))
+        except Exception:
+            pass
+
 def load_settings():
+    _migrate_user_data("settings.json")
     if SETTINGS_JSON.exists():
         with open(SETTINGS_JSON, 'r', encoding='utf-8') as f:
             return json.load(f)
@@ -80,6 +110,7 @@ FONT_MONO = ("Consolas", 10)
 # ===== 工具函数 =====
 
 def load_games():
+    _migrate_user_data("games.json")
     if GAMES_JSON.exists():
         with open(GAMES_JSON, 'r', encoding='utf-8') as f:
             return json.load(f)
@@ -189,15 +220,25 @@ def start_proxy():
     os.system(f'for /f "tokens=5" %a in (\'netstat -ano ^| findstr :{port} ^| findstr LISTENING\') do taskkill /F /PID %a >nul 2>&1')
     time.sleep(0.3)
     
+    # 定位 translate_server 可执行文件：
+    # 打包态 -> 同级目录的 translate_server.exe；源码态 -> python + translate_server.py
+    if getattr(sys, 'frozen', False):
+        proxy_exe = Path(sys.executable).parent / "translate_server.exe"
+        cmd = [str(proxy_exe), "--port", str(port),
+               "--model", SETTINGS.get("model", "deepseek-chat"),
+               "--key", SETTINGS.get("api_key", ""),
+               "--url", SETTINGS.get("api_url", "https://api.deepseek.com/v1/chat/completions")]
+    else:
+        cmd = [sys.executable, str(PROXY_SCRIPT), "--port", str(port),
+               "--model", SETTINGS.get("model", "deepseek-chat"),
+               "--key", SETTINGS.get("api_key", ""),
+               "--url", SETTINGS.get("api_url", "https://api.deepseek.com/v1/chat/completions")]
     proc = subprocess.Popen(
-        ["python", str(PROXY_SCRIPT), "--port", str(port),
-         "--model", SETTINGS.get("model", "deepseek-chat"),
-         "--key", SETTINGS.get("api_key", ""),
-         "--url", SETTINGS.get("api_url", "https://api.deepseek.com/v1/chat/completions")],
+        cmd,
         creationflags=subprocess.CREATE_NO_WINDOW,
-        cwd=str(TOOLKIT_DIR)
+        cwd=str(BUNDLE_DIR)
     )
-    (TOOLKIT_DIR / "proxy.pid").write_text(str(proc.pid))
+    (USER_DATA_DIR / "proxy.pid").write_text(str(proc.pid))
     for _ in range(10):
         time.sleep(0.5)
         if check_proxy_running():
@@ -205,7 +246,7 @@ def start_proxy():
     return False
 
 def stop_proxy():
-    pid_file = TOOLKIT_DIR / "proxy.pid"
+    pid_file = USER_DATA_DIR / "proxy.pid"
     if pid_file.exists():
         try:
             pid = int(pid_file.read_text().strip())
@@ -354,7 +395,7 @@ def ensure_mono_zips(x64=False, log_callback=None):
         if not download_file(url, dest, log_callback):
             if log_callback:
                 log_callback(f"❌ {name} 下载失败！")
-                log_callback(f"   请手动下载并放到: {TOOLKIT_DIR}")
+                log_callback(f"   请手动下载并放到: {BUNDLE_DIR}")
                 log_callback(f"   下载地址: {url}")
             return False
     return True
@@ -370,7 +411,7 @@ def install_framework_mono(game_dir, x64=False, log_callback=None):
     if not bepin_zip.exists() or not XUAT_MONO_ZIP.exists():
         raise FileNotFoundError(
             f"缺少 Mono 依赖包。请将 {bepin_zip.name} 和 XUAT-Mono.zip 放到:\n"
-            f"{TOOLKIT_DIR}\n\n"
+            f"{BUNDLE_DIR}\n\n"
             f"下载地址:\n"
             f"BepInEx: {BEPINEX_MONO_X64_URL if x64 else BEPINEX_MONO_URL}\n"
             f"XUAT:    {XUAT_MONO_URL}"
@@ -533,8 +574,6 @@ def cleanup_reipatcher(game_dir, log_callback=None):
 
 # ===== NW.js 翻译注入 =====
 
-NWJS_HOOK_JS = TOOLKIT_DIR / "nwjs_hook.js"
-
 
 def install_nwjs_hook(game_dir, log_callback=None):
     """为 NW.js 游戏安装翻译钩子"""
@@ -572,7 +611,7 @@ def install_nwjs_hook(game_dir, log_callback=None):
     
     # 没有同版本干净 exe，用工具目录下的通用 nw.exe
     if not nw_exe_src:
-        bundled = TOOLKIT_DIR / "nw.exe"
+        bundled = NW_EXE
         if bundled.exists():
             nw_exe_src = bundled
     
@@ -956,7 +995,7 @@ class GameTranslatorApp:
                 self.root.config(cursor="watch")
                 self.root.update()
                 try:
-                    vn_dll_src = TOOLKIT_DIR / "version.dll"
+                    vn_dll_src = VN_DLL
                     vn_dll_dest = Path(game_dir) / "version.dll"
                     if vn_dll_src.exists():
                         shutil.copy2(str(vn_dll_src), str(vn_dll_dest))
@@ -1000,7 +1039,7 @@ class GameTranslatorApp:
             if not ensure_mono_zips(x64=info.get('x64', False), log_callback=self.log):
                 messagebox.showerror(
                     "缺少依赖",
-                    f"Mono 依赖包下载失败。\n\n请手动下载并放到:\n{TOOLKIT_DIR}\n\n"
+                    f"Mono 依赖包下载失败。\n\n请手动下载并放到:\n{BUNDLE_DIR}\n\n"
                     f"1. BepInEx 5:\n{BEPINEX_MONO_URL}\n\n"
                     f"2. XUAT Mono:\n{XUAT_MONO_URL}"
                 )
@@ -1088,17 +1127,25 @@ class GameTranslatorApp:
     def launch_game(self, game_dir):
         info = self.games.get(game_dir, {})
         exe = info.get('exe', '')
-        
+
         # VN 游戏：注入 DLL + 自动打开 Textractor GUI
         if info.get('engine') == 'vn':
             self.log(f"🚀 启动游戏 + Textractor: {info['name']}")
             dll = str(Path(game_dir) / "version.dll")
-            injector = str(TOOLKIT_DIR / "injector.py")
-            subprocess.Popen([sys.executable, injector, exe, dll], cwd=str(game_dir))
+            # injector 改为 import + 线程调用，避免 PyInstaller 打包后
+            # sys.executable 指向 client.exe 自身导致重启主程序的 bug
+            try:
+                from injector import launch_and_inject
+                threading.Thread(
+                    target=launch_and_inject,
+                    args=(exe, dll),
+                    daemon=True
+                ).start()
+            except Exception as e:
+                self.log(f"❌ DLL 注入失败: {e}")
             # 自动打开 Textractor GUI
-            textractor_exe = str(TOOLKIT_DIR / "Textractor/Textractor/x64/Textractor.exe")
-            if Path(textractor_exe).exists():
-                subprocess.Popen([textractor_exe])
+            if TEXTRACTOR_EXE.exists():
+                subprocess.Popen([str(TEXTRACTOR_EXE)])
                 self.log("📋 Textractor 已启动，请在窗口中 Attach 游戏进程")
             self.update_proxy_status()
             return
@@ -1461,7 +1508,43 @@ def check_dependencies():
             print(f"   首次安装 Mono 游戏时将自动下载")
     return issues
 
+def preflight_checks():
+    """启动前环境检查。返回 (ok, message)；ok=False 时 message 非空，应弹窗后退出。"""
+    frozen = getattr(sys, 'frozen', False)
+
+    # 1. Python 版本检查（仅源码态，打包态用内置解释器无需检查）
+    if not frozen and sys.version_info < (3, 8):
+        return (False, "需要 Python 3.8 或更高版本。\n"
+                       "当前版本: %s\n"
+                       "请到 https://www.python.org/downloads/ 下载安装。" % sys.version.split()[0])
+
+    # 2. tkinterdnd2 缺失友好提示（仅源码态需要检查，打包态 collect_all 已内置）
+    if not frozen:
+        try:
+            import tkinterdnd2  # noqa: F401
+        except ImportError:
+            return (False, "未安装依赖 tkinterdnd2。\n\n"
+                           "请运行以下命令安装:\n"
+                           "    pip install tkinterdnd2\n\n"
+                           "或使用打包好的 client.exe 无需安装任何依赖。")
+
+    return (True, "")
+
+
 if __name__ == '__main__':
+    # 启动前环境检查
+    ok, errmsg = preflight_checks()
+    if not ok:
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror("无法启动", errmsg)
+            root.destroy()
+        except Exception:
+            print(errmsg)
+        sys.exit(1)
+
+    # 资源文件检查
     deps = check_dependencies()
     if deps:
         msg = "缺少以下文件，请确保它们与客户端在同一目录:\n\n" + "\n".join(f"  • {d}" for d in deps)
@@ -1474,6 +1557,16 @@ if __name__ == '__main__':
         except:
             print(msg)
         sys.exit(1)
-    
+
     app = GameTranslatorApp()
+
+    # API key 空值检查：弹窗提示但不退出，让用户进 GUI 后去设置里填
+    if not SETTINGS.get('api_key'):
+        app.root.after(800, lambda: messagebox.showwarning(
+            "需要配置 API Key",
+            "尚未配置 DeepSeek API Key。\n\n"
+            "请点击主界面右上角 ⚙ 按钮填入你自己的 key。\n\n"
+            "申请地址: https://platform.deepseek.com/"
+        ))
+
     app.run()

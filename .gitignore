@@ -3,4 +3,13 @@ __pycache__/
 proxy.pid
 proxy_debug.log
 settings.json
+games.json
 .zcode/
+.idea/
+
+# PyInstaller 打包产物
+build/
+dist/
+# 忽略 PyInstaller 自动生成的 spec，但保留手写的 client.spec
+*.spec
+!client.spec
